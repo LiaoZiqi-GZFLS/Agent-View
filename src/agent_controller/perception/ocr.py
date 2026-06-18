@@ -1,7 +1,17 @@
 from dataclasses import dataclass
 from typing import List, Tuple
 
+import numpy as np
 from PIL import Image
+
+
+def _bbox_from_polygon(points):
+    """Convert a polygon (list of [x, y] points) to an AABB bounding box (x, y, w, h)."""
+    xs = [int(p[0]) for p in points]
+    ys = [int(p[1]) for p in points]
+    x, y = min(xs), min(ys)
+    w, h = max(xs) - x, max(ys) - y
+    return x, y, w, h
 
 
 @dataclass
@@ -27,14 +37,11 @@ class EasyOCREngine(BaseOCREngine):
 
     def recognize(self, image: Image.Image) -> List[OCRResult]:
         self._lazy_init()
-        import numpy as np
         arr = np.array(image)
         raw_results = self._reader.readtext(arr)
         results = []
         for bbox, text, conf in raw_results:
-            xs = [int(p[0]) for p in bbox]
-            ys = [int(p[1]) for p in bbox]
-            x, y, w, h = min(xs), min(ys), max(xs) - min(xs), max(ys) - min(ys)
+            x, y, w, h = _bbox_from_polygon(bbox)
             results.append(OCRResult(text=text, bbox=(x, y, w, h), confidence=float(conf)))
         return results
 
@@ -46,6 +53,8 @@ class PaddleOCREngine(BaseOCREngine):
     def _lazy_init(self):
         if self._ocr is None:
             import os
+            # Disable PaddlePaddle's new PIR executor and MKL-DNN to avoid
+            # compatibility issues on Windows and reduce startup warnings.
             os.environ["FLAGS_enable_pir_api"] = "0"
             os.environ["FLAGS_use_mkldnn"] = "0"
             from paddleocr import PaddleOCR
@@ -53,17 +62,23 @@ class PaddleOCREngine(BaseOCREngine):
 
     def recognize(self, image: Image.Image) -> List[OCRResult]:
         self._lazy_init()
-        import numpy as np
         arr = np.array(image)
-        raw_results = self._ocr.predict(arr)
+        raw_results = self._ocr.ocr(arr, cls=True)
         results = []
         if raw_results and raw_results[0]:
             for line in raw_results[0]:
                 if line is None:
                     continue
                 box, (text, score) = line
-                xs = [int(p[0]) for p in box]
-                ys = [int(p[1]) for p in box]
-                x, y, w, h = min(xs), min(ys), max(xs) - min(xs), max(ys) - min(ys)
+                x, y, w, h = _bbox_from_polygon(box)
                 results.append(OCRResult(text=text, bbox=(x, y, w, h), confidence=float(score)))
         return results
+
+
+def get_ocr_engine(backend: str | None = None) -> BaseOCREngine:
+    """Return an OCR engine instance based on the given backend or settings."""
+    from agent_controller.config import settings
+    backend = backend or settings.ocr_backend
+    if backend == "paddleocr":
+        return PaddleOCREngine()
+    return EasyOCREngine()

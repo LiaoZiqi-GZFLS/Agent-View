@@ -32,7 +32,7 @@ def test_get_active_window_returns_window_info():
     assert isinstance(height, int) and height >= 0
 
 
-from agent_controller.perception.ocr import OCRResult, EasyOCREngine
+from agent_controller.perception.ocr import OCRResult, EasyOCREngine, get_ocr_engine
 
 
 def test_ocr_recognizes_text_in_image():
@@ -53,3 +53,11 @@ def test_ocr_recognizes_text_in_image():
     assert isinstance(results[0], OCRResult)
     texts = [r.text.lower() for r in results]
     assert any("hello" in t for t in texts)
+
+
+def test_get_ocr_engine_factory():
+    engine = get_ocr_engine()
+    assert isinstance(engine, EasyOCREngine)
+
+    engine_paddle = get_ocr_engine("paddleocr")
+    assert isinstance(engine_paddle, type(get_ocr_engine("paddleocr")))
