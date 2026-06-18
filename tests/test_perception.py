@@ -1,9 +1,12 @@
 """Tests for the perception module."""
 
-from PIL import Image
+from PIL import Image, ImageDraw, ImageFont
 import pytest
+
 from agent_controller.perception.screenshot import ScreenshotCapture
 from agent_controller.perception.window import WindowInfo, get_active_window, get_screen_size
+from agent_controller.perception.ocr import OCRResult, EasyOCREngine, PaddleOCREngine, get_ocr_engine
+from agent_controller.perception.detector import UIDetector, UIElement
 
 
 def test_capture_returns_pil_image():
@@ -32,12 +35,7 @@ def test_get_active_window_returns_window_info():
     assert isinstance(height, int) and height >= 0
 
 
-from agent_controller.perception.ocr import OCRResult, EasyOCREngine, get_ocr_engine
-
-
 def test_ocr_recognizes_text_in_image():
-    from PIL import Image, ImageDraw, ImageFont
-
     img = Image.new("RGB", (200, 60), color="white")
     draw = ImageDraw.Draw(img)
     try:
@@ -60,12 +58,7 @@ def test_get_ocr_engine_factory():
     assert isinstance(engine, EasyOCREngine)
 
     engine_paddle = get_ocr_engine("paddleocr")
-    assert isinstance(engine_paddle, type(get_ocr_engine("paddleocr")))
-
-
-from PIL import Image
-from PIL import ImageDraw
-from agent_controller.perception.detector import UIDetector, UIElement
+    assert isinstance(engine_paddle, PaddleOCREngine)
 
 
 def test_mock_detector_finds_button():
@@ -76,5 +69,21 @@ def test_mock_detector_finds_button():
     detector = UIDetector(backend="mock")
     elements = detector.detect(img)
 
-    assert len(elements) > 0
+    assert len(elements) == 2
     assert isinstance(elements[0], UIElement)
+    assert elements[0].type == "button"
+    assert elements[1].type == "input"
+    for el in elements:
+        assert len(el.bbox) == 4
+        left, top, width, height = el.bbox
+        assert all(isinstance(v, int) for v in el.bbox)
+        assert left >= 0 and top >= 0 and width >= 0 and height >= 0
+        assert left + width <= img.width
+        assert top + height <= img.height
+
+
+def test_unsupported_backend_raises():
+    detector = UIDetector(backend="not_a_backend")
+    img = Image.new("RGB", (100, 100), color="white")
+    with pytest.raises(NotImplementedError):
+        detector.detect(img)

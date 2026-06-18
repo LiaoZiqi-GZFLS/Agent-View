@@ -6,6 +6,14 @@ from PIL import Image
 
 @dataclass
 class UIElement:
+    """A detected UI element.
+
+    Attributes:
+        type: Element type, e.g. "button", "input".
+        bbox: Bounding box as (left, top, width, height).
+        confidence: Detection confidence score in [0, 1].
+        text: Optional text label or content.
+    """
     type: str
     bbox: Tuple[int, int, int, int]
     confidence: float
@@ -22,7 +30,18 @@ class UIDetector:
         raise NotImplementedError(f"Backend {self.backend} not implemented yet")
 
     def _mock_detect(self, image: Image.Image) -> List[UIElement]:
+        w, h = image.size
         return [
-            UIElement(type="button", bbox=(50, 50, 100, 50), confidence=0.95, text="Button"),
-            UIElement(type="input", bbox=(50, 120, 200, 30), confidence=0.9, text="Input"),
+            UIElement(
+                type="button",
+                bbox=(int(w * 0.25), int(h * 0.25), int(w * 0.3), int(h * 0.15)),
+                confidence=0.95,
+                text="Button",
+            ),
+            UIElement(
+                type="input",
+                bbox=(int(w * 0.25), int(h * 0.55), int(w * 0.5), int(h * 0.1)),
+                confidence=0.9,
+                text="Input",
+            ),
         ]
