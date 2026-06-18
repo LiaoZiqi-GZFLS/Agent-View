@@ -23,6 +23,9 @@ class Settings(BaseSettings):
     # Detection
     detector_backend: Literal["mock", "omniparser"] = "mock"
 
+    # OCR
+    ocr_backend: Literal["easyocr", "paddleocr"] = "easyocr"
+
     # Logging
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
 

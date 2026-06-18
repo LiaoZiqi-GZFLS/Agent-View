@@ -4,5 +4,9 @@ src/agent_controller/config.py
 src/agent_controller.egg-info/PKG-INFO
 src/agent_controller.egg-info/SOURCES.txt
 src/agent_controller.egg-info/dependency_links.txt
+src/agent_controller.egg-info/requires.txt
 src/agent_controller.egg-info/top_level.txt
+src/agent_controller/perception/__init__.py
+src/agent_controller/perception/screenshot.py
 tests/test_config.py
+tests/test_perception.py

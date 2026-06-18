@@ -30,3 +30,26 @@ def test_get_active_window_returns_window_info():
     assert isinstance(top, int)
     assert isinstance(width, int) and width >= 0
     assert isinstance(height, int) and height >= 0
+
+
+from agent_controller.perception.ocr import OCRResult, EasyOCREngine
+
+
+def test_ocr_recognizes_text_in_image():
+    from PIL import Image, ImageDraw, ImageFont
+
+    img = Image.new("RGB", (200, 60), color="white")
+    draw = ImageDraw.Draw(img)
+    try:
+        font = ImageFont.truetype("arial.ttf", 24)
+    except Exception:
+        font = ImageFont.load_default()
+    draw.text((10, 15), "Hello", fill="black", font=font)
+
+    engine = EasyOCREngine()
+    results = engine.recognize(img)
+
+    assert len(results) > 0
+    assert isinstance(results[0], OCRResult)
+    texts = [r.text.lower() for r in results]
+    assert any("hello" in t for t in texts)

@@ -3,3 +3,12 @@ Name: agent-controller
 Version: 0.1.0
 Summary: Desktop Agent Controller SDK
 Requires-Python: >=3.10
+Requires-Dist: smolagents>=1.0.0
+Requires-Dist: litellm>=1.0.0
+Requires-Dist: Pillow>=10.0.0
+Requires-Dist: mss>=9.0.0
+Requires-Dist: paddleocr>=2.7.0
+Requires-Dist: pyautogui>=0.9.54
+Requires-Dist: pygetwindow>=0.0.9
+Requires-Dist: pydantic-settings<3.0.0,>=2.0.0
+Requires-Dist: loguru>=0.7.0
