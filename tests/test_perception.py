@@ -61,3 +61,20 @@ def test_get_ocr_engine_factory():
 
     engine_paddle = get_ocr_engine("paddleocr")
     assert isinstance(engine_paddle, type(get_ocr_engine("paddleocr")))
+
+
+from PIL import Image
+from PIL import ImageDraw
+from agent_controller.perception.detector import UIDetector, UIElement
+
+
+def test_mock_detector_finds_button():
+    img = Image.new("RGB", (300, 200), color="white")
+    draw = ImageDraw.Draw(img)
+    draw.rectangle([50, 50, 150, 100], fill="blue")
+
+    detector = UIDetector(backend="mock")
+    elements = detector.detect(img)
+
+    assert len(elements) > 0
+    assert isinstance(elements[0], UIElement)
