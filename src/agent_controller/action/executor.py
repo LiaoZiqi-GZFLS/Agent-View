@@ -4,6 +4,7 @@ import time
 from typing import List, Tuple
 
 import pyautogui
+import pyperclip
 
 
 class ActionExecutor:
@@ -11,7 +12,7 @@ class ActionExecutor:
         pyautogui.FAILSAFE = fail_safe
 
     def click(self, x: int, y: int, button: str = "left", clicks: int = 1) -> None:
-        self.move_to(x, y)
+        # pyautogui.click already moves to (x, y) first, so no separate move needed.
         pyautogui.click(x=x, y=y, button=button, clicks=clicks)
 
     def move_to(self, x: int, y: int) -> None:
@@ -36,16 +37,16 @@ class ActionExecutor:
 
     def launch_app(self, name_or_path: str) -> None:
         if shutil.which(name_or_path):
-            subprocess.Popen([name_or_path], shell=True)
+            subprocess.Popen([name_or_path])
         else:
-            subprocess.Popen(["start", "", name_or_path], shell=True)
+            # On Windows, use cmd's `start` builtin. The empty "" is the
+            # window-title argument that `start` requires before the target.
+            subprocess.Popen(["cmd", "/c", "start", "", name_or_path])
 
     def get_clipboard(self) -> str:
-        import pyperclip
         return pyperclip.paste()
 
     def set_clipboard(self, text: str) -> None:
-        import pyperclip
         pyperclip.copy(text)
 
     def wait(self, seconds: float) -> None:
