@@ -3,6 +3,7 @@
 from PIL import Image
 import pytest
 from agent_controller.perception.screenshot import ScreenshotCapture
+from agent_controller.perception.window import WindowInfo, get_active_window, get_screen_size
 
 
 def test_capture_returns_pil_image():
@@ -11,9 +12,6 @@ def test_capture_returns_pil_image():
     assert isinstance(img, Image.Image)
     assert img.width > 0
     assert img.height > 0
-
-
-from agent_controller.perception.window import WindowInfo, get_active_window, get_screen_size
 
 
 def test_get_screen_size_returns_positive_tuple():
@@ -27,3 +25,8 @@ def test_get_active_window_returns_window_info():
     assert isinstance(info, WindowInfo)
     assert isinstance(info.title, str)
     assert len(info.rect) == 4
+    left, top, width, height = info.rect
+    assert isinstance(left, int)
+    assert isinstance(top, int)
+    assert isinstance(width, int) and width >= 0
+    assert isinstance(height, int) and height >= 0
