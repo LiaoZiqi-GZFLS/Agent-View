@@ -1,0 +1,46 @@
+<h2>核心定位选择</h2>
+<p class="subtitle">这决定了第一版先交付什么、文档和接口怎么组织</p>
+
+<div class="options">
+  <div class="option" data-choice="sdk" onclick="toggleSelect(this)">
+    <div class="letter">A</div>
+    <div class="content">
+      <h3>工具优先</h3>
+      <p>先做「桌面操控 SDK」：截图→OCR/YOLO→结构化表示→执行动作。上层任何 Agent 都能调用。</p>
+      <ul>
+        <li>核心输出：Python 包 + 文档 + 示例</li>
+        <li>类似：桌面版的 Playwright / computer-use SDK</li>
+        <li>优势：复用性强，调试简单，扩展性最好</li>
+      </ul>
+    </div>
+  </div>
+  <div class="option" data-choice="agent" onclick="toggleSelect(this)">
+    <div class="letter">B</div>
+    <div class="content">
+      <h3>Agent 优先</h3>
+      <p>先做完整 AI Agent 产品：用户一句话，Agent 自己规划并操作电脑完成任务。</p>
+      <ul>
+        <li>核心输出：可运行的 CLI / GUI 应用</li>
+        <li>类似：OpenManus / Claude Code 桌面版</li>
+        <li>优势： Demo 效果好，端到端验证快</li>
+      </ul>
+    </div>
+  </div>
+  <div class="option" data-choice="both" onclick="toggleSelect(this)">
+    <div class="letter">C</div>
+    <div class="content">
+      <h3>两者并行</h3>
+      <p>先做 SDK 能力层（screen + action + memory），再套一个最小 CLI Agent 作为示例和验证。</p>
+      <ul>
+        <li>核心输出：SDK + 参考 Agent 实现</li>
+        <li>类似：底层能力 + 上层示例</li>
+        <li>优势：兼顾复用性和可演示性，推荐</li>
+      </ul>
+    </div>
+  </div>
+</div>
+
+<div class="section">
+  <p class="label">建议</p>
+  <p>考虑到你要做的是一个「通用图像操作能力」，<strong>C 方案最合理</strong>：先把桌面感知和动作执行抽象成可复用模块，再用一个最小 Agent 把它们串起来跑通知乎/WPS/微信流程。</p>
+</div>

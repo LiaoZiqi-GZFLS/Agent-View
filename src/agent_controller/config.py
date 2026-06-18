@@ -1,3 +1,5 @@
+from typing import Literal
+
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -10,19 +12,19 @@ class Settings(BaseSettings):
 
     # LLM
     llm_model: str = "deepseek/deepseek-chat"
-    llm_api_key: str = ""
+    llm_api_key: str | None = None
     llm_base_url: str = ""
 
     # Vision LLM (fallback)
     vision_model: str = ""
-    vision_api_key: str = ""
+    vision_api_key: str | None = None
     vision_base_url: str = ""
 
     # Detection
-    detector_backend: str = "mock"
+    detector_backend: Literal["mock", "omniparser"] = "mock"
 
     # Logging
-    log_level: str = "INFO"
+    log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
 
 
 settings = Settings()

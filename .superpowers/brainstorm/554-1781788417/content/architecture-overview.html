@@ -1,0 +1,81 @@
+<h2>总体架构设计</h2>
+<p class="subtitle">方案 A：分层 SDK + smolagents Agent</p>
+
+<div class="mockup">
+  <div class="mockup-header">Agent Controller — 通用桌面操控 SDK</div>
+  <div class="mockup-body" style="font-family:monospace;white-space:pre;line-height:1.6;font-size:13px">
+┌─────────────────────────────────────────────────────────────┐
+│                     User / CLI / API                        │
+└─────────────────────────────────────────────────────────────┘
+                              │
+                              ▼
+┌─────────────────────────────────────────────────────────────┐
+│  Agent Layer (smolagents)                                   │
+│  ┌───────────────────────────────────────────────────────┐  │
+│  │ CodeAgent                                             │  │
+│  │  • screenshot()   → 返回标记化屏幕                     │  │
+│  │  • click(id)      → 点击元素                           │  │
+│  │  • type(id, text) → 输入文本                           │  │
+│  │  • press(key)     → 按键                               │  │
+│  │  • launch_app()   → 启动应用                           │  │
+│  └───────────────────────────────────────────────────────┘  │
+└─────────────────────────────────────────────────────────────┘
+                              │
+        ┌─────────────────────┼─────────────────────┐
+        │                     │                     │
+        ▼                     ▼                     ▼
+┌───────────────┐   ┌─────────────────┐   ┌─────────────────┐
+│  Perception   │   │ Representation  │   │    Action       │
+│   Layer       │   │    Layer        │   │    Layer        │
+│               │   │                 │   │                 │
+│ • Screenshot  │   │ • Element       │   │ • Mouse         │
+│ • OmniParser  │──▶│   Formatter     │──▶│ • Keyboard      │
+│ • OCR         │   │ • Text Markup   │   │ • Clipboard     │
+│ • Window Info │   │ • ID Registry   │   │ • App Launcher  │
+└───────────────┘   └─────────────────┘   └─────────────────┘
+        │                                           │
+        └─────────────────────┬─────────────────────┘
+                              │
+                              ▼
+                    ┌─────────────────┐
+                    │  Windows/macOS  │
+                    │   Desktop UI    │
+                    └─────────────────┘
+  </div>
+</div>
+
+<div class="section">
+  <h3>四层职责</h3>
+  <table style="width:100%;border-collapse:collapse;margin-top:12px">
+    <tr style="background:#f0f0f0">
+      <th style="text-align:left;padding:8px;border:1px solid #ddd">层级</th>
+      <th style="text-align:left;padding:8px;border:1px solid #ddd">职责</th>
+      <th style="text-align:left;padding:8px;border:1px solid #ddd">可替换性</th>
+    </tr>
+    <tr>
+      <td style="padding:8px;border:1px solid #ddd">Agent 层</td>
+      <td style="padding:8px;border:1px solid #ddd">任务规划、推理、调用 tools</td>
+      <td style="padding:8px;border:1px solid #ddd">smolagents → 其他框架</td>
+    </tr>
+    <tr>
+      <td style="padding:8px;border:1px solid #ddd">表示层</td>
+      <td style="padding:8px;border:1px solid #ddd">把感知结果转成 LLM 可读的文本标记</td>
+      <td style="padding:8px;border:1px solid #ddd">文本/JSON/坐标 格式可换</td>
+    </tr>
+    <tr>
+      <td style="padding:8px;border:1px solid #ddd">感知层</td>
+      <td style="padding:8px;border:1px solid #ddd">截图、元素检测、OCR、窗口信息</td>
+      <td style="padding:8px;border:1px solid #ddd">OmniParser → 自训练 YOLO</td>
+    </tr>
+    <tr>
+      <td style="padding:8px;border:1px solid #ddd">执行层</td>
+      <td style="padding:8px;border:1px solid #ddd">鼠标、键盘、剪贴板、启动应用</td>
+      <td style="padding:8px;border:1px solid #ddd">pyautogui → pydirectinput / 平台原生</td>
+    </tr>
+  </table>
+</div>
+
+<div class="section">
+  <p class="label">确认</p>
+  <p>这个四层架构是否符合你的预期？有没有哪一层想调整或拆分？</p>
+</div>

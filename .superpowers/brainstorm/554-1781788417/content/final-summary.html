@@ -1,0 +1,56 @@
+<h2>最终设计总结</h2>
+<p class="subtitle">所有关键决策已确认，准备写入设计文档</p>
+
+<div class="section">
+  <h3>项目定位</h3>
+  <ul>
+    <li>做一个<strong>通用的 AI 桌面操控 SDK</strong>，不是浏览器插件</li>
+    <li>通过 OCR + YOLO + OpenCV 把屏幕画面转成文本大模型可理解的结构化表示</li>
+    <li><strong>大部分操作由文本 LLM 完成</strong>，仅在复杂图片理解时调用多模态模型</li>
+    <li>上层套一个基于 smolagents 的最小 CLI Agent 作为示例</li>
+  </ul>
+</div>
+
+<div class="section">
+  <h3>架构分层</h3>
+  <ol>
+    <li><strong>感知层</strong>：截图 + 元素检测 + OCR + 窗口信息</li>
+    <li><strong>表示层</strong>：元素格式化 + ID 注册表 + LLM 引用解析</li>
+    <li><strong>执行层</strong>：鼠标、键盘、剪贴板、应用启动、等待</li>
+    <li><strong>Agent 层</strong>：smolagents CodeAgent，tools 调用下层能力</li>
+  </ol>
+</div>
+
+<div class="section">
+  <h3>技术栈</h3>
+  <ul>
+    <li><strong>语言</strong>：Python 3.11+</li>
+    <li><strong>Agent 框架</strong>：smolagents</li>
+    <li><strong>LLM 统一层</strong>：litellm（Python 版 xsai 等价物）</li>
+    <li><strong>截图</strong>：Pillow + mss</li>
+    <li><strong>元素检测</strong>：OmniParser / Qwen2.5-VL</li>
+    <li><strong>OCR</strong>：PaddleOCR / EasyOCR</li>
+    <li><strong>执行</strong>：pyautogui / pydirectinput</li>
+    <li><strong>窗口信息</strong>：pygetwindow / pywin32</li>
+    <li><strong>配置/日志</strong>：pydantic-settings + loguru</li>
+  </ul>
+</div>
+
+<div class="section">
+  <h3>第一版范围（MVP）</h3>
+  <ul>
+    <li>✅ 四层 SDK 骨架和核心接口</li>
+    <li>✅ 屏幕截图 → 元素检测 → OCR → 文本标记化</li>
+    <li>✅ click / type / press / screenshot / launch_app 等原子 tools</li>
+    <li>✅ 基于 smolagents 的 CLI Agent，能完成简单任务</li>
+    <li>✅ 基础错误处理和重试（Level 1-3）</li>
+    <li>⏳ 记忆层（第二阶段）</li>
+    <li>⏳ checkpoint 与状态恢复（第二阶段）</li>
+    <li>⏳ 自训练 YOLO（后续按需）</li>
+  </ul>
+</div>
+
+<div class="section">
+  <p class="label">下一步</p>
+  <p>如果你确认这个总结无误，我将把它写成正式设计文档，保存到 <code>docs/superpowers/specs/YYYY-MM-DD-desktop-agent-design.md</code>，然后提交到 git。</p>
+</div>

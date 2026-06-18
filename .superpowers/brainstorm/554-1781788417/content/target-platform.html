@@ -1,0 +1,46 @@
+<h2>目标平台选择</h2>
+<p class="subtitle">桌面自动化高度依赖操作系统 API，先确定主攻平台</p>
+
+<div class="options">
+  <div class="option" data-choice="windows" onclick="toggleSelect(this)">
+    <div class="letter">A</div>
+    <div class="content">
+      <h3>Windows 优先</h3>
+      <p>先深度支持 Windows，利用 UIA/uiautomation + pyautogui 兜底；macOS/Linux 后续通过抽象层扩展。</p>
+      <ul>
+        <li>优势：现有项目就是 Windows，WPS/微信场景直接可用</li>
+        <li>优势：UI Automation API 成熟，控件信息丰富</li>
+        <li>风险：图像坐标方案对 DPI/缩放敏感</li>
+      </ul>
+    </div>
+  </div>
+  <div class="option" data-choice="cross-platform" onclick="toggleSelect(this)">
+    <div class="letter">B</div>
+    <div class="content">
+      <h3>跨平台抽象</h3>
+      <p>从设计之初就抽象出跨平台接口，Windows/macOS/Linux 都走「截图 + OCR/YOLO + 模拟输入」统一路径，控件树作为可选增强。</p>
+      <ul>
+        <li>优势：真正通用，不受平台限制</li>
+        <li>优势：代码可移植，符合 SDK 定位</li>
+        <li>风险：第一版工作量大，平台差异处理复杂</li>
+      </ul>
+    </div>
+  </div>
+  <div class="option" data-choice="vision-first" onclick="toggleSelect(this)">
+    <div class="letter">C</div>
+    <div class="content">
+      <h3>纯视觉优先（平台无关）</h3>
+      <p>第一版完全不依赖平台控件树，只提供：截图、OCR、YOLO 元素检测、鼠标/键盘模拟。所有平台共享同一套实现。</p>
+      <ul>
+        <li>优势：实现最简单，跨平台成本最低</li>
+        <li>优势：对微信 DirectUI、游戏、特殊应用也能工作</li>
+        <li>风险：没有控件文本时依赖 OCR 质量；坐标方案脆弱</li>
+      </ul>
+    </div>
+  </div>
+</div>
+
+<div class="section">
+  <p class="label">推荐</p>
+  <p>如果要兼顾通用性和可行性，建议<strong>A 方案起步</strong>：先以 Windows 为主平台跑通 WPS/微信/知乎，但 SDK 接口按跨平台设计，后续替换 macOS/Linux 实现。</p>
+</div>

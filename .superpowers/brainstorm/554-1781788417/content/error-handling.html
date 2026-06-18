@@ -1,0 +1,68 @@
+<h2>错误处理与重试策略</h2>
+<p class="subtitle">桌面自动化必须能自愈，否则成功率无法保证</p>
+
+<div class="section">
+  <h3>常见失败类型</h3>
+  <table style="width:100%;border-collapse:collapse">
+    <tr style="background:#f0f0f0">
+      <th style="text-align:left;padding:8px;border:1px solid #ddd">失败类型</th>
+      <th style="text-align:left;padding:8px;border:1px solid #ddd">检测方式</th>
+      <th style="text-align:left;padding:8px;border:1px solid #ddd">恢复策略</th>
+    </tr>
+    <tr>
+      <td style="padding:8px;border:1px solid #ddd">元素未找到</td>
+      <td style="padding:8px;border:1px solid #ddd">ID/text/coordinate 都解析失败</td>
+      <td style="padding:8px;border:1px solid #ddd">重试截图 → 文本匹配 → 坐标兜底 → 报错</td>
+    </tr>
+    <tr>
+      <td style="padding:8px;border:1px solid #ddd">点击未生效</td>
+      <td style="padding:8px;border:1px solid #ddd">点击后屏幕未变化</td>
+      <td style="padding:8px;border:1px solid #ddd">等待后重试；检查弹窗遮挡；尝试坐标微调</td>
+    </tr>
+    <tr>
+      <td style="padding:8px;border:1px solid #ddd">弹窗遮挡</td>
+      <td style="padding:8px;border:1px solid #ddd">检测到 dialog / alert / 异常按钮</td>
+      <td style="padding:8px;border:1px solid #ddd">关闭弹窗或处理（如保存确认），回到 checkpoint 重试</td>
+    </tr>
+    <tr>
+      <td style="padding:8px;border:1px solid #ddd">应用未启动</td>
+      <td style="padding:8px;border:1px solid #ddd">找不到窗口/进程</td>
+      <td style="padding:8px;border:1px solid #ddd">尝试启动应用；如果失败则提示用户</td>
+    </tr>
+    <tr>
+      <td style="padding:8px;border:1px solid #ddd">OCR/YOLO 漏检</td>
+      <td style="padding:8px;border:1px solid #ddd">关键元素未出现在标记文本中</td>
+      <td style="padding:8px;border:1px solid #ddd">降级到坐标猜测；提示 LLM 使用坐标</td>
+    </tr>
+    <tr>
+      <td style="padding:8px;border:1px solid #ddd">操作超时</td>
+      <td style="padding:8px;border:1px solid #ddd">单步超过阈值（如 30 秒）</td>
+      <td style="padding:8px;border:1px solid #ddd">中断当前步骤，让 LLM 重新决策</td>
+    </tr>
+  </table>
+</div>
+
+<div class="section">
+  <h3>恢复层级</h3>
+  <pre style="background:#f5f5f5;padding:8px;border-radius:4px;font-size:12px">Level 1: 重试同一动作（最多 3 次，指数退避）
+Level 2: 用同一元素的不同引用方式（ID → 文本 → 坐标）
+Level 3: 重新截图，让 LLM 基于最新状态重新决策
+Level 4: 回退到上一个 checkpoint（如关闭弹窗后重试）
+Level 5: 终止任务并返回错误信息
+  </pre>
+</div>
+
+<div class="section">
+  <h3>关键设计点</h3>
+  <ul>
+    <li><strong>每个 tool 调用都是幂等的</strong>：click 前先 move_to，type 前先 click 聚焦，避免状态混乱</li>
+    <li><strong>操作前后对比截图</strong>：检测操作是否生效，未生效则触发重试</li>
+    <li><strong>最小 checkpoint</strong>：每个关键步骤前保存状态（当前屏幕、已执行动作），失败时可恢复</li>
+    <li><strong>异常注入 prompt</strong>：当发生错误时，把错误信息 + 最新截图一起喂给 LLM，让它决定怎么恢复</li>
+  </ul>
+</div>
+
+<div class="section">
+  <p class="label">确认</p>
+  <p>这个五级恢复策略是否符合你的预期？是否需要在第一版就实现 checkpoint，还是先只做 Level 1-3？</p>
+</div>

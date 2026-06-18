@@ -1,0 +1,49 @@
+<h2>Agent 框架选型</h2>
+<p class="subtitle">为「SDK + 最小 CLI Agent」选一个轻量、可集成的开源框架</p>
+
+<div class="options">
+  <div class="option" data-choice="smolagents" onclick="toggleSelect(this)">
+    <div class="letter">A</div>
+    <div class="content">
+      <h3>smolagents（Hugging Face）</h3>
+      <p>极简代码的 agent 框架，Tool 就是 Python 函数，支持 CodeAgent（LLM 直接写 Python 代码执行）。</p>
+      <ul>
+        <li>优势：200 行代码量级，极易理解和改造</li>
+        <li>优势：Tool 定义简单，直接绑定我们的桌面操作能力</li>
+        <li>优势：CodeAgent 模式可让 LLM 一次性输出多步 Python 代码，减少调用次数</li>
+        <li>风险：生态较新，复杂状态机需要自研</li>
+      </ul>
+    </div>
+  </div>
+  <div class="option" data-choice="pydantic-ai" onclick="toggleSelect(this)">
+    <div class="letter">B</div>
+    <div class="content">
+      <h3>PydanticAI</h3>
+      <p>Pydantic 团队出品的类型安全 Agent 框架，强调结构化输出、依赖注入、可测试。</p>
+      <ul>
+        <li>优势：类型严格，Agent/Tool/Result 模型清晰</li>
+        <li>优势：结构化输出天然适合我们的 Action 定义</li>
+        <li>优势：支持多轮对话和依赖注入</li>
+        <li>风险：相比 smolagents 代码量稍大，入门稍陡</li>
+      </ul>
+    </div>
+  </div>
+  <div class="option" data-choice="custom" onclick="toggleSelect(this)">
+    <div class="letter">C</div>
+    <div class="content">
+      <h3>自研最小 ReAct 循环</h3>
+      <p>不依赖任何框架，自己实现 Observation → Thought → Action → Observation 循环。</p>
+      <ul>
+        <li>优势：零依赖，完全可控</li>
+        <li>优势：不会被框架限制，便于深度定制</li>
+        <li>风险：需要处理 prompt 模板、tool 调用解析、错误重试等通用逻辑</li>
+        <li>风险：长期维护成本高</li>
+      </ul>
+    </div>
+  </div>
+</div>
+
+<div class="section">
+  <p class="label">推荐</p>
+  <p>考虑到你要「基于开源 agent 框架」，且希望快速验证，建议<strong>A. smolagents</strong>。它的 CodeAgent 模式特别适合桌面操控：LLM 可以一次性输出多步操作代码，我们的 tool 只暴露 screenshot、click、type、press_key 等原子能力。</p>
+</div>

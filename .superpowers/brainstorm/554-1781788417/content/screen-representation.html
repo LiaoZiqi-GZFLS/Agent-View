@@ -1,0 +1,53 @@
+<h2>大模型可操作的屏幕表示形式</h2>
+<p class="subtitle">这是「纯视觉方案」的核心设计决策：把截图变成什么格式喂给 LLM，LLM 输出什么格式的动作</p>
+
+<div class="options">
+  <div class="option" data-choice="markup" onclick="toggleSelect(this)">
+    <div class="letter">A</div>
+    <div class="content">
+      <h3>文本标记语言（推荐）</h3>
+      <p>把检测到的按钮、输入框、文本等元素编码成结构化文本，类似 HTML/XML 或 markdown 列表，每个元素带坐标和类型。</p>
+      <pre style="background:#f5f5f5;padding:8px;border-radius:4px;font-size:12px">[button] 发布 (x=120,y=300,w=60,h=28)
+[input] 标题 (x=100,y=200,w=400,h=32)
+[text] 知乎 · 发现更大的世界 (x=50,y=50)
+[icon] 搜索 (x=600,y=100)
+      </pre>
+      <ul>
+        <li>优势：纯文本 LLM 直接理解，无需多模态</li>
+        <li>优势：Token 可控，可压缩/过滤</li>
+        <li>优势：LLM 输出动作后容易映射到真实坐标</li>
+      </ul>
+    </div>
+  </div>
+  <div class="option" data-choice="coordinate" onclick="toggleSelect(this)">
+    <div class="letter">B</div>
+    <div class="content">
+      <h3>纯坐标网格</h3>
+      <p>把屏幕划分成网格，LLM 直接输出点击或拖拽的坐标，不解释元素语义。</p>
+      <ul>
+        <li>优势：表示极简，模型输出空间小</li>
+        <li>优势：不依赖元素检测精度</li>
+        <li>风险：LLM 对精细坐标判断能力差，容易点偏</li>
+        <li>风险：可解释性差，调试困难</li>
+      </ul>
+    </div>
+  </div>
+  <div class="option" data-choice="multimodal" onclick="toggleSelect(this)">
+    <div class="letter">C</div>
+    <div class="content">
+      <h3>多模态大模型直接看图</h3>
+      <p>不把截图预处理成文本，而是直接把原图 + 元素高亮框丢给 GPT-4o / Qwen-VL 等多模态模型。</p>
+      <ul>
+        <li>优势：最自然，模型可直接理解复杂视觉信息</li>
+        <li>优势：对弹窗、提示、异常状态理解力强</li>
+        <li>风险：Token 成本高，速度慢</li>
+        <li>风险：违背你「仅用文字大模型完成大部分操作」的目标</li>
+      </ul>
+    </div>
+  </div>
+</div>
+
+<div class="section">
+  <p class="label">推荐</p>
+  <p>你明确说「<strong>仅通过文字大模型完成大部分电脑操作</strong>，仅在需要对图片内容理解时使用多模态大模型」。因此推荐 <strong>A 文本标记语言</strong>：OCR+YOLO 生成结构化元素列表，文本 LLM 输出元素引用 + 动作，执行层再解析为真实坐标。</p>
+</div>

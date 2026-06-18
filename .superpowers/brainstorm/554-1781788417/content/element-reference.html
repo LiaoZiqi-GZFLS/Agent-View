@@ -1,0 +1,63 @@
+<h2>元素引用方式</h2>
+<p class="subtitle">LLM 输出动作时，如何指定要操作的元素或位置</p>
+
+<div class="options">
+  <div class="option" data-choice="id" onclick="toggleSelect(this)">
+    <div class="letter">A</div>
+    <div class="content">
+      <h3>元素 ID 引用</h3>
+      <p>每个检测到的元素分配唯一 ID，LLM 输出 `click("btn_3")` 或 `type("input_1", "hello")`。</p>
+      <pre style="background:#f5f5f5;padding:8px;border-radius:4px;font-size:12px">[btn_3] button "发布" at (120,300)
+[input_1] input "标题" at (100,200)
+      </pre>
+      <ul>
+        <li>优势：LLM 不容易输出错误坐标</li>
+        <li>优势：执行层可校验元素是否存在</li>
+        <li>风险：同一屏幕截图两次，ID 可能不稳定</li>
+      </ul>
+    </div>
+  </div>
+  <div class="option" data-choice="text" onclick="toggleSelect(this)">
+    <div class="letter">B</div>
+    <div class="content">
+      <h3>文本标签引用</h3>
+      <p>LLM 直接引用元素的文本内容，如 `click("发布")`、`type("标题输入框", "...")`，执行层做模糊匹配。</p>
+      <ul>
+        <li>优势：最自然，符合人类表达</li>
+        <li>优势：不受 ID 变化影响</li>
+        <li>风险：屏幕上可能有多个相同文本</li>
+        <li>风险：OCR 识别错误时匹配失败</li>
+      </ul>
+    </div>
+  </div>
+  <div class="option" data-choice="coordinate" onclick="toggleSelect(this)">
+    <div class="letter">C</div>
+    <div class="content">
+      <h3>坐标引用</h3>
+      <p>LLM 直接输出坐标，如 `click(120, 300)`。只把截图作为参考，不强依赖元素检测。</p>
+      <ul>
+        <li>优势：灵活，可点任意位置</li>
+        <li>优势：不受元素检测漏检影响</li>
+        <li>风险：LLM 坐标精度差，容易点偏</li>
+        <li>风险：不同分辨率下坐标失效</li>
+      </ul>
+    </div>
+  </div>
+  <div class="option" data-choice="hybrid" onclick="toggleSelect(this)">
+    <div class="letter">D</div>
+    <div class="content">
+      <h3>混合引用：ID 为主，文本/坐标兜底</h3>
+      <p>优先用元素 ID，找不到时允许 LLM 用文本或坐标。prompt 里同时提供 ID、文本、坐标三种信息。</p>
+      <ul>
+        <li>优势：兼顾精确性和鲁棒性</li>
+        <li>优势：Agent 可以处理检测失败的情况</li>
+        <li>风险：prompt 稍复杂，LLM 选择空间变大</li>
+      </ul>
+    </div>
+  </div>
+</div>
+
+<div class="section">
+  <p class="label">推荐</p>
+  <p>建议<strong>D. 混合引用</strong>：以元素 ID 为主（稳定、精确），同时让 LLM 能看到文本标签和坐标。当某个元素没被检测到时，LLM 可退化为文本匹配或坐标点击。</p>
+</div>

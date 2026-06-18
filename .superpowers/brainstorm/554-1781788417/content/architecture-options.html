@@ -1,0 +1,56 @@
+<h2>架构方案对比</h2>
+<p class="subtitle">基于前面的决策，给出 3 种可行架构，请选择一个继续推进</p>
+
+<div class="options">
+  <div class="option" data-choice="layered-sdk" onclick="toggleSelect(this)">
+    <div class="letter">A</div>
+    <div class="content">
+      <h3>方案 A：分层 SDK + smolagents Agent（推荐）</h3>
+      <p>把系统拆成清晰的四层：底层感知、动作执行、屏幕表示、Agent 编排。smolagents 只负责最后一层。</p>
+      <ul>
+        <li><strong>感知层</strong>：Screenshot + OmniParser/ShowUI + OCR → 原始元素列表</li>
+        <li><strong>表示层</strong>：把元素列表整理成带 ID 的文本标记语言</li>
+        <li><strong>执行层</strong>：pyautogui / pydirectinput 执行鼠标键盘动作</li>
+        <li><strong>Agent 层</strong>：smolagents CodeAgent，tools 包括 screenshot、click、type、press、launch_app 等</li>
+      </ul>
+      <p><strong>优点</strong>：边界清晰，每层可独立测试和替换；smolagents 职责单一；未来换框架容易。</p>
+      <p><strong>缺点</strong>：初期文件/模块稍多，需要定义好层间接口。</p>
+    </div>
+  </div>
+
+  <div class="option" data-choice="tool-only" onclick="toggleSelect(this)">
+    <div class="letter">B</div>
+    <div class="content">
+      <h3>方案 B：smolagents 工具优先，SDK 内嵌</h3>
+      <p>以 smolagents 的 Tool 为中心，把感知和执行都封装成 tool 函数，不严格拆分独立层。</p>
+      <ul>
+        <li><strong>核心</strong>：一个 `ComputerTool` 暴露 screenshot、click、type 等方法</li>
+        <li><strong>内部</strong>：screenshot 内部调用 OmniParser + OCR，click 内部调用 pyautogui</li>
+        <li><strong>上层</strong>：smolagents CodeAgent 直接调用 ComputerTool</li>
+      </ul>
+      <p><strong>优点</strong>：代码最少，最快跑通；适合先做 Demo。</p>
+      <p><strong>缺点</strong>：感知/执行/表示耦合在 tool 里，后续扩展（换模型、换执行库）需要改 tool 内部。</li>
+    </div>
+  </div>
+
+  <div class="option" data-choice="memory-first" onclick="toggleSelect(this)">
+    <div class="letter">C</div>
+    <div class="content">
+      <h3>方案 C：记忆驱动架构</h3>
+      <p>在第一版就引入 Action Memory，把每个任务的成功路径记录为「屏幕特征 → 操作序列」，后续优先复用记忆而非 LLM 推理。</p>
+      <ul>
+        <li><strong>核心</strong>：Memory 模块判断当前屏幕是否与历史任务匹配</li>
+        <li><strong>命中</strong>：直接执行缓存的操作序列，跳过 LLM</li>
+        <li><strong>未命中</strong>：走方案 A 的分层流程，执行成功后写入记忆</li>
+        <li><strong>上层</strong>：smolagents 作为 fallback 推理引擎</li>
+      </ul>
+      <p><strong>优点</strong>：直接解决「不会进步」问题，长期 Token 消耗最低。</p>
+      <p><strong>缺点</strong>：第一版复杂度最高；需要设计屏幕特征哈希和相似度匹配。</p>
+    </div>
+  </div>
+</div>
+
+<div class="section">
+  <p class="label">推荐</p>
+  <p>建议选 <strong>方案 A</strong>：先建立清晰的分层 SDK，再套 smolagents。这样既能快速验证知乎/WPS/微信流程，又为后续记忆层、自训练 YOLO、跨平台扩展留出接口。记忆可以按之前的决策放在第二阶段做。</p>
+</div>

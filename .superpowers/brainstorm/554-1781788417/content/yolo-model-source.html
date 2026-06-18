@@ -1,0 +1,48 @@
+<h2>YOLO 模型来源</h2>
+<p class="subtitle">纯视觉方案的核心是「屏幕元素检测」，模型选择决定精度、成本和部署复杂度</p>
+
+<div class="options">
+  <div class="option" data-choice="pretrained" onclick="toggleSelect(this)">
+    <div class="letter">A</div>
+    <div class="content">
+      <h3>使用现成预训练模型</h3>
+      <p>直接调用已训练好的通用 UI 元素检测模型，如 Microsoft OmniParser、ShowUI、Aria-UI 等。</p>
+      <ul>
+        <li>优势：无需训练，直接可用</li>
+        <li>优势：对通用按钮、输入框、图标识别效果好</li>
+        <li>风险：对中文应用、特定软件（WPS/微信）可能不够准</li>
+        <li>代表：OmniParser v2、Qwen2.5-VL UI grounding</li>
+      </ul>
+    </div>
+  </div>
+  <div class="option" data-choice="finetune" onclick="toggleSelect(this)">
+    <div class="letter">B</div>
+    <div class="content">
+      <h3>基于 YOLO 自己训练</h3>
+      <p>用 YOLOv8/YOLO11 在桌面截图上标注按钮、输入框、菜单等 UI 元素，训练专有检测模型。</p>
+      <ul>
+        <li>优势：针对 WPS/微信/知乎等中文应用可优化</li>
+        <li>优势：模型轻量，本地推理快</li>
+        <li>风险：需要收集和标注数据集，训练成本</li>
+        <li>代表：Ultralytics YOLOv8/YOLO11 + 自标注数据</li>
+      </ul>
+    </div>
+  </div>
+  <div class="option" data-choice="hybrid" onclick="toggleSelect(this)">
+    <div class="letter">C</div>
+    <div class="content">
+      <h3>混合方案：预训练 + 轻量微调 + OCR 兜底</h3>
+      <p>先用 OmniParser/ShowUI 做通用元素检测，对识别不准的中文软件区域用 OCR 补充文本位置，后续再考虑轻量微调。</p>
+      <ul>
+        <li>优势：第一版最快落地，覆盖大多数场景</li>
+        <li>优势：可逐步替换为自训练模型，平滑演进</li>
+        <li>风险：多模型组合带来调试复杂度</li>
+      </ul>
+    </div>
+  </div>
+</div>
+
+<div class="section">
+  <p class="label">推荐</p>
+  <p>如果目标是第一版就能跑通知乎/WPS/微信，建议<strong>C 混合方案</strong>：OmniParser 检测通用 UI 元素 + PaddleOCR/EasyOCR 提供文本位置 + 多模态 VLM 做复杂场景理解。这样不需要先训练模型，后续再按需微调 YOLO。</p>
+</div>

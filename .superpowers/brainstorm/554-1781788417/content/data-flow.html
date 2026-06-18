@@ -1,0 +1,75 @@
+<h2>数据流设计</h2>
+<p class="subtitle">一次完整任务中，数据如何在各层之间流转</p>
+
+<div class="mockup">
+  <div class="mockup-header">示例任务：在知乎写文章并发布</div>
+  <div class="mockup-body" style="font-family:monospace;white-space:pre;line-height:1.6;font-size:12px">
+1. User: "打开知乎，写一篇文章标题为'AI 桌面操控'，然后发布"
+        │
+        ▼
+2. Agent Layer (smolagents CodeAgent)
+   Prompt: "你是桌面操控助手... 当前可用工具: screenshot, click, type, press, launch_app"
+        │
+        ▼
+3. LLM 输出 Python 代码:
+   launch_app("Chrome")
+   screenshot()  # 观察
+   click("btn_5")  # 点击知乎标签
+   ...
+        │
+        ▼
+4. screenshot() tool 被调用
+   ├── Perception Layer 截图 (PIL Image)
+   ├── OmniParser 检测元素 → [button, input, text, icon]
+   ├── OCR 识别文字 → [(x,y,w,h,"知乎"), ...]
+   └── Window Info 获取窗口标题/尺寸
+        │
+        ▼
+5. Representation Layer 合并结果
+   [btn_5] button "知乎" at (345, 82, 45, 24)
+   [input_2] input "搜索知乎内容" at (520, 80, 240, 28)
+   [txt_1] text "推荐" at (100, 150)
+   ...
+        │
+        ▼
+6. Agent Layer 把标记文本返回给 LLM
+   LLM 看到屏幕后决定下一步动作
+        │
+        ▼
+7. click("btn_5") tool 被调用
+   ├── Representation Layer 解析 ID → 坐标 (367, 94)
+   └── Action Layer 调用 pyautogui.click(367, 94)
+        │
+        ▼
+8. 循环 3-7，直到任务完成或出错
+  </div>
+</div>
+
+<div class="section">
+  <h3>关键数据格式</h3>
+  <p><strong>1. 原始元素（感知层输出）</strong></p>
+  <pre style="background:#f5f5f5;padding:8px;border-radius:4px;font-size:12px">{
+  "type": "button",
+  "bbox": [120, 300, 60, 28],
+  "confidence": 0.94,
+  "text": "发布"  // OCR 结果
+}
+  </pre>
+
+  <p><strong>2. 标记化表示（表示层输出）</strong></p>
+  <pre style="background:#f5f5f5;padding:8px;border-radius:4px;font-size:12px">[btn_5] button "发布" at (120,300,60,28)
+[input_2] input "搜索知乎内容" at (520,80,240,28)
+[txt_1] text "推荐" at (100,150)
+  </pre>
+
+  <p><strong>3. LLM 动作输出（Agent 层解析）</strong></p>
+  <pre style="background:#f5f5f5;padding:8px;border-radius:4px;font-size:12px">click("btn_5")
+type("input_2", "AI 桌面操控")
+press("enter")
+  </pre>
+</div>
+
+<div class="section">
+  <p class="label">确认</p>
+  <p>这个数据流是否符合你的预期？特别是：标记化表示的格式、LLM 输出代码而非 JSON 的方式（smolagents CodeAgent 特性），是否都可以接受？</p>
+</div>

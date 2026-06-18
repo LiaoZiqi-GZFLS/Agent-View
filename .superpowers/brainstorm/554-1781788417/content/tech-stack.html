@@ -1,0 +1,71 @@
+<h2>技术栈与依赖</h2>
+<p class="subtitle">第一版 MVP 需要的最小技术组合</p>
+
+<div class="section">
+  <h3>核心依赖</h3>
+  <table style="width:100%;border-collapse:collapse">
+    <tr style="background:#f0f0f0">
+      <th style="text-align:left;padding:8px;border:1px solid #ddd">用途</th>
+      <th style="text-align:left;padding:8px;border:1px solid #ddd">推荐库</th>
+      <th style="text-align:left;padding:8px;border:1px solid #ddd">说明</th>
+    </tr>
+    <tr>
+      <td style="padding:8px;border:1px solid #ddd">Agent 框架</td>
+      <td style="padding:8px;border:1px solid #ddd"><code>smolagents</code></td>
+      <td style="padding:8px;border:1px solid #ddd">Hugging Face 出品，轻量，CodeAgent 模式</td>
+    </tr>
+    <tr>
+      <td style="padding:8px;border:1px solid #ddd">屏幕截图</td>
+      <td style="padding:8px;border:1px solid #ddd"><code>Pillow + mss</code></td>
+      <td style="padding:8px;border:1px solid #ddd">mss 跨平台且性能高，Pillow 做后处理</td>
+    </tr>
+    <tr>
+      <td style="padding:8px;border:1px solid #ddd">元素检测</td>
+      <td style="padding:8px;border:1px solid #ddd"><code>OmniParser / Qwen2.5-VL</code></td>
+      <td style="padding:8px;border:1px solid #ddd">OmniParser 是专用 UI 检测模型；Qwen2.5-VL 也可做 grounding</td>
+    </tr>
+    <tr>
+      <td style="padding:8px;border:1px solid #ddd">OCR</td>
+      <td style="padding:8px;border:1px solid #ddd"><code>PaddleOCR / EasyOCR</code></td>
+      <td style="padding:8px;border:1px solid #ddd">PaddleOCR 中文效果较好；EasyOCR 安装更简单</td>
+    </tr>
+    <tr>
+      <td style="padding:8px;border:1px solid #ddd">执行层</td>
+      <td style="padding:8px;border:1px solid #ddd"><code>pyautogui / pydirectinput</code></td>
+      <td style="padding:8px;border:1px solid #ddd">pyautogui 全功能；pydirectinput 更安全（不移动鼠标也能输入）</td>
+    </tr>
+    <tr>
+      <td style="padding:8px;border:1px solid #ddd">窗口信息</td>
+      <td style="padding:8px;border:1px solid #ddd"><code>pygetwindow / pywin32</code></td>
+      <td style="padding:8px;border:1px solid #ddd">获取窗口标题、位置、激活状态</td>
+    </tr>
+    <tr>
+      <td style="padding:8px;border:1px solid #ddd">配置与日志</td>
+      <td style="padding:8px;border:1px solid #ddd"><code>pydantic-settings + loguru</code></td>
+      <td style="padding:8px;border:1px solid #ddd">类型安全配置 + 结构化日志</td>
+    </tr>
+  </table>
+</div>
+
+<div class="section">
+  <h3>模型获取方式</h3>
+  <ul>
+    <li><strong>OmniParser v2</strong>：通过 Hugging Face transformers 加载，需下载约 2-3GB 模型文件</li>
+    <li><strong>Qwen2.5-VL</strong>：通过 transformers 或 dashscope API 调用，本地版较大，API 版按量付费</li>
+    <li><strong>PaddleOCR</strong>：首次运行时自动下载中英文模型，约 100MB+</li>
+  </ul>
+</div>
+
+<div class="section">
+  <h3>LLM 选择</h3>
+  <ul>
+    <li><strong>文本 LLM</strong>：DeepSeek-V3 / Qwen-Plus / GPT-4o-mini（控制成本）/ Claude 3.5 Haiku</li>
+    <li><strong>多模态 LLM（备用）</strong>：GPT-4o / Qwen2.5-VL / Kimi-VL，用于复杂图片理解</li>
+  </ul>
+  <p><strong>推荐</strong>：第一版用 DeepSeek-V3 或 Qwen-Plus 作为文本 LLM，成本低且中文好。</p>
+</div>
+
+<div class="section">
+  <p class="label">确认</p>
+  <p>这个技术栈组合是否符合你的环境和预算？特别是 OmniParser 本地推理对显存/内存有要求，你的机器配置如何？（CPU/GPU/内存）</p>
+</div>

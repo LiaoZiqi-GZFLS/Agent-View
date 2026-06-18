@@ -1,0 +1,72 @@
+<h2>Agent 原子操作空间</h2>
+<p class="subtitle">SDK 暴露给 LLM 的最小可操作能力集合</p>
+
+<div class="options" data-multiselect>
+  <div class="option" data-choice="click" onclick="toggleSelect(this)">
+    <div class="letter">A</div>
+    <div class="content">
+      <h3>基础交互</h3>
+      <p>鼠标点击（左/右/双击）、悬停、拖拽、滚轮滚动。覆盖 90% 的桌面操作。</p>
+      <ul>
+        <li>click(x, y, button="left", clicks=1)</li>
+        <li>move_to(x, y)</li>
+        <li>drag(start, end)</li>
+        <li>scroll(x, y, clicks)</li>
+      </ul>
+    </div>
+  </div>
+  <div class="option" data-choice="keyboard" onclick="toggleSelect(this)">
+    <div class="letter">B</div>
+    <div class="content">
+      <h3>键盘输入</h3>
+      <p>文本输入、快捷键、组合键、特殊键。对输入框和快捷键场景必不可少。</p>
+      <ul>
+        <li>type_text(text, interval=0.01)</li>
+        <li>press_key(key) — 如 Enter, Tab, Escape, Ctrl+C</li>
+        <li>hotkey(keys) — 如 ["ctrl", "s"]</li>
+      </ul>
+    </div>
+  </div>
+  <div class="option" data-choice="screenshot" onclick="toggleSelect(this)">
+    <div class="letter">C</div>
+    <div class="content">
+      <h3>屏幕感知</h3>
+      <p>截图并返回结构化文本表示，是 Agent 观察环境的主要方式。</p>
+      <ul>
+        <li>screenshot() → 返回标记化文本</li>
+        <li>get_screen_size() → 屏幕分辨率</li>
+        <li>get_active_window() → 当前活动窗口信息</li>
+      </ul>
+    </div>
+  </div>
+  <div class="option" data-choice="system" onclick="toggleSelect(this)">
+    <div class="letter">D</div>
+    <div class="content">
+      <h3>系统级操作</h3>
+      <p>启动应用、等待、获取剪贴板、设置剪贴板、执行 shell 命令。</p>
+      <ul>
+        <li>launch_app(name/path)</li>
+        <li>wait(seconds)</li>
+        <li>get_clipboard() / set_clipboard(text)</li>
+        <li>run_command(cmd)</li>
+      </ul>
+    </div>
+  </div>
+  <div class="option" data-choice="memory" onclick="toggleSelect(this)">
+    <div class="letter">E</div>
+    <div class="content">
+      <h3>记忆与元认知</h3>
+      <p>让 Agent 能记住任务状态、存储/读取笔记、自我反思。解决「不会进步」问题。</p>
+      <ul>
+        <li>remember(key, value)</li>
+        <li>recall(key)</li>
+        <li>think(text) — 输出思考过程但不执行动作</li>
+      </ul>
+    </div>
+  </div>
+</div>
+
+<div class="section">
+  <p class="label">推荐</p>
+  <p>第一版建议全选 <strong>A + B + C + D</strong>，这是完成任何桌面任务的最小闭环。E 可以在第二阶段加入，先解决「能做」，再解决「会进步」。</p>
+</div>

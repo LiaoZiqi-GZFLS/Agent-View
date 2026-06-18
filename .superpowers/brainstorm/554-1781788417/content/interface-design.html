@@ -1,0 +1,81 @@
+<h2>核心模块接口设计</h2>
+<p class="subtitle">SDK 各层的关键 Python 类和方法草图</p>
+
+<div class="mockup">
+  <div class="mockup-header">感知层 (perception.py)</div>
+  <div class="mockup-body" style="font-family:monospace;white-space:pre;line-height:1.4;font-size:12px">class ScreenPerception:
+    def capture(self) -> PIL.Image
+    def detect_elements(self, image) -> List[UIElement]
+    def recognize_text(self, image) -> List[TextRegion]
+    def get_active_window(self) -> WindowInfo
+
+@dataclass
+class UIElement:
+    type: str           # button, input, text, icon, image, checkbox...
+    bbox: Tuple[int, int, int, int]
+    confidence: float
+    text: Optional[str] = None
+</div>
+</div>
+
+<div class="mockup">
+  <div class="mockup-header">表示层 (representation.py)</div>
+  <div class="mockup-body" style="font-family:monospace;white-space:pre;line-height:1.4;font-size:12px">class ScreenRepresentation:
+    def __init__(self, elements: List[UIElement]):
+        self.registry = ElementRegistry()
+
+    def to_markup(self, include_coords=True) -> str:
+        """生成 LLM 可读的文本标记"""
+
+    def resolve(self, ref: str) -> Optional[UIElement]:
+        """解析 LLM 引用：ID / 文本 / 坐标"""
+
+class ElementRegistry:
+    def assign_ids(self, elements) -> List[MarkedElement]
+    def get_by_id(self, element_id: str) -> Optional[MarkedElement]
+    def get_by_text(self, text: str) -> List[MarkedElement]
+</div>
+</div>
+
+<div class="mockup">
+  <div class="mockup-header">执行层 (action.py)</div>
+  <div class="mockup-body" style="font-family:monospace;white-space:pre;line-height:1.4;font-size:12px">class ActionExecutor:
+    def click(self, x: int, y: int, button="left", clicks=1)
+    def move_to(self, x: int, y: int)
+    def drag(self, start: Tuple[int,int], end: Tuple[int,int])
+    def scroll(self, x: int, y: int, clicks: int)
+    def type_text(self, text: str, interval=0.01)
+    def press_key(self, key: str)
+    def hotkey(self, keys: List[str])
+    def launch_app(self, name_or_path: str)
+    def get_clipboard(self) -> str
+    def set_clipboard(self, text: str)
+    def wait(self, seconds: float)
+</div>
+</div>
+
+<div class="mockup">
+  <div class="mockup-header">Agent 工具层 (agent_tools.py)</div>
+  <div class="mockup-body" style="font-family:monospace;white-space:pre;line-height:1.4;font-size:12px">from smolagents import Tool
+
+class ScreenshotTool(Tool):
+    def forward(self) -> str: ...
+
+class ClickTool(Tool):
+    def forward(self, target: str) -> str: ...
+
+class TypeTool(Tool):
+    def forward(self, target: str, text: str) -> str: ...
+
+class PressTool(Tool):
+    def forward(self, key: str) -> str: ...
+
+class LaunchAppTool(Tool):
+    def forward(self, app_name: str) -> str: ...
+</div>
+</div>
+
+<div class="section">
+  <p class="label">确认</p>
+  <p>这些类接口是否符合你的预期？有没有想新增、删除或合并的方法？</p>
+</div>
