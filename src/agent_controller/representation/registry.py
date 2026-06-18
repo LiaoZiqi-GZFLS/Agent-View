@@ -15,6 +15,13 @@ class ElementRegistry:
         self._type_counters: dict = {}
 
     def assign_ids(self, elements: List[UIElement]) -> List[MarkedElement]:
+        """Assign stable, type-prefixed IDs to a list of UI elements.
+
+        This resets the registry's internal state on every call by design:
+        each screenshot is treated as an independent observation, so IDs from
+        a previous screen are intentionally discarded. Callers must not hold
+        IDs across screenshots.
+        """
         self._elements.clear()
         self._type_counters.clear()
         marked = []
@@ -43,5 +50,21 @@ class ElementRegistry:
         return self._elements.get(element_id)
 
     def get_by_text(self, text: str) -> List[MarkedElement]:
-        text_lower = text.lower()
-        return [m for m in self._elements.values() if text_lower in m.element.text.lower()]
+        """Find elements by their text label.
+
+        Prefers exact (case-insensitive) matches. If no element matches
+        exactly, falls back to case-insensitive substring matching so that
+        partial labels still resolve. Returns all matches; the caller decides
+        how to disambiguate.
+        """
+        text_lower = text.lower().strip()
+        exact = [
+            m for m in self._elements.values()
+            if m.element.text.lower().strip() == text_lower
+        ]
+        if exact:
+            return exact
+        return [
+            m for m in self._elements.values()
+            if text_lower in m.element.text.lower()
+        ]

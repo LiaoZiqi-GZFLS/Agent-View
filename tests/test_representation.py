@@ -14,6 +14,50 @@ def test_registry_assigns_unique_ids():
     assert marked[0].element_id != marked[1].element_id
 
 
+def test_registry_get_by_id():
+    elements = [
+        UIElement(type="button", bbox=(10, 10, 50, 20), confidence=0.9, text="OK"),
+    ]
+    registry = ElementRegistry()
+    registry.assign_ids(elements)
+    found = registry.get_by_id("btn_1")
+    assert found is not None
+    assert found.element.text == "OK"
+    assert registry.get_by_id("missing") is None
+
+
+def test_registry_get_by_text_prefers_exact_match():
+    elements = [
+        UIElement(type="button", bbox=(0, 0, 10, 10), confidence=0.9, text="OK"),
+        UIElement(type="button", bbox=(0, 20, 10, 10), confidence=0.9, text="OK to all"),
+    ]
+    registry = ElementRegistry()
+    registry.assign_ids(elements)
+    matches = registry.get_by_text("OK")
+    assert len(matches) == 1
+    assert matches[0].element.text == "OK"
+
+
+def test_registry_get_by_text_substring_fallback():
+    elements = [
+        UIElement(type="button", bbox=(0, 0, 10, 10), confidence=0.9, text="Cancel all"),
+    ]
+    registry = ElementRegistry()
+    registry.assign_ids(elements)
+    matches = registry.get_by_text("Cancel")
+    assert len(matches) == 1
+    assert matches[0].element.text == "Cancel all"
+
+
+def test_registry_unknown_type_prefix():
+    elements = [
+        UIElement(type="slider", bbox=(0, 0, 10, 10), confidence=0.9, text="vol"),
+    ]
+    registry = ElementRegistry()
+    marked = registry.assign_ids(elements)
+    assert marked[0].element_id == "el_1"
+
+
 def test_formatter_outputs_markup():
     elements = [
         UIElement(type="button", bbox=(10, 10, 50, 20), confidence=0.9, text="OK"),
@@ -23,3 +67,55 @@ def test_formatter_outputs_markup():
     assert "button" in markup
     assert "OK" in markup
     assert "btn_" in markup
+
+
+def test_formatter_markup_without_coords():
+    elements = [
+        UIElement(type="button", bbox=(10, 10, 50, 20), confidence=0.9, text="OK"),
+    ]
+    rep = ScreenRepresentation(elements)
+    markup = rep.to_markup(include_coords=False)
+    assert "at (" not in markup
+    assert "OK" in markup
+
+
+def test_resolve_by_id():
+    elements = [
+        UIElement(type="button", bbox=(10, 10, 50, 20), confidence=0.9, text="OK"),
+    ]
+    rep = ScreenRepresentation(elements)
+    resolved = rep.resolve("btn_1")
+    assert resolved is not None
+    assert resolved.element.text == "OK"
+
+
+def test_resolve_by_text():
+    elements = [
+        UIElement(type="button", bbox=(10, 10, 50, 20), confidence=0.9, text="Submit"),
+    ]
+    rep = ScreenRepresentation(elements)
+    resolved = rep.resolve("Submit")
+    assert resolved is not None
+    assert resolved.element.type == "button"
+
+
+def test_resolve_by_coordinate():
+    rep = ScreenRepresentation([])
+    resolved = rep.resolve("120, 300")
+    assert resolved is not None
+    assert resolved.element.type == "coordinate"
+    assert resolved.element.bbox == (120, 300, 0, 0)
+
+
+def test_resolve_invalid_coordinate_returns_none():
+    rep = ScreenRepresentation([])
+    # Three components is not a valid coordinate and there is no matching text.
+    assert rep.resolve("10,20,30") is None
+
+
+def test_resolve_unknown_returns_none():
+    elements = [
+        UIElement(type="button", bbox=(10, 10, 50, 20), confidence=0.9, text="OK"),
+    ]
+    rep = ScreenRepresentation(elements)
+    assert rep.resolve("nonexistent") is None
