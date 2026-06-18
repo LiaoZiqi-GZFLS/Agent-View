@@ -1,5 +1,6 @@
 from agent_controller.action.executor import ActionExecutor
 from agent_controller.action.retry import with_retry
+import pytest
 
 
 def test_executor_can_be_initialized():
@@ -37,3 +38,8 @@ def test_retry_exhausts_and_raises():
         assert False, "should raise"
     except RuntimeError:
         pass
+
+
+def test_retry_rejects_invalid_max_retries():
+    with pytest.raises(ValueError):
+        with_retry(max_retries=0)

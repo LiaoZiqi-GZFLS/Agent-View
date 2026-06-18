@@ -6,6 +6,9 @@ T = TypeVar("T")
 
 
 def with_retry(max_retries: int = 3, backoff: float = 0.5):
+    if max_retries < 1:
+        raise ValueError("max_retries must be at least 1")
+
     def decorator(func: Callable[..., T]) -> Callable[..., T]:
         @functools.wraps(func)
         def wrapper(*args, **kwargs) -> T:
