@@ -2,6 +2,10 @@ from smolagents import Tool
 
 from agent_controller.action.executor import ActionExecutor
 
+# Shared executor instance: actions are stateless w.r.t. each other, and a
+# single instance avoids re-configuring pyautogui in every tool.
+_EXECUTOR = ActionExecutor()
+
 
 class ScreenshotTool(Tool):
     name = "screenshot"
@@ -28,7 +32,7 @@ class ClickTool(Tool):
 
     def __init__(self):
         super().__init__()
-        self.executor = ActionExecutor()
+        self.executor = _EXECUTOR
 
     def forward(self, target: str) -> str:
         from agent_controller.perception import get_screen_representation
@@ -61,7 +65,7 @@ class TypeTool(Tool):
 
     def __init__(self):
         super().__init__()
-        self.executor = ActionExecutor()
+        self.executor = _EXECUTOR
 
     def forward(self, target: str, text: str) -> str:
         from agent_controller.perception import get_screen_representation
@@ -91,7 +95,7 @@ class PressTool(Tool):
 
     def __init__(self):
         super().__init__()
-        self.executor = ActionExecutor()
+        self.executor = _EXECUTOR
 
     def forward(self, key: str) -> str:
         if "+" in key:
@@ -115,7 +119,7 @@ class LaunchAppTool(Tool):
 
     def __init__(self):
         super().__init__()
-        self.executor = ActionExecutor()
+        self.executor = _EXECUTOR
 
     def forward(self, app_name: str) -> str:
         self.executor.launch_app(app_name)
