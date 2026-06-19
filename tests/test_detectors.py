@@ -82,19 +82,17 @@ def test_omniparser_detector_constructs_without_model():
     assert det is not None
 
 
-def test_omniparser_detect_raises_helpful_error_when_deps_missing(monkeypatch):
+def test_omniparser_detect_raises_helpful_error_when_weights_missing(tmp_path):
     from PIL import Image
-    import agent_controller.perception.detectors.omniparser as op
+    from agent_controller.perception.detectors.omniparser import OmniParserDetector
 
-    det = op.OmniParserDetector()
-
-    def boom():
-        raise ImportError("transformers not installed")
-
-    monkeypatch.setattr(det, "_load_model", boom)
+    # Point at an empty weights dir so the underlying IconDetector cannot
+    # find icon_detect/model.pt and raises an actionable RuntimeError.
+    det = OmniParserDetector(weights_dir=str(tmp_path))
     img = Image.new("RGB", (100, 100), color="white")
     try:
         det.detect(img)
         assert False, "should raise"
     except RuntimeError as e:
-        assert "OmniParser" in str(e)
+        assert "download_omniparser_weights" in str(e)
+

@@ -1,48 +1,83 @@
 import logging
+import os
 from typing import List, Optional
 
 from PIL import Image
 
 from agent_controller.perception.detector import BaseDetector, UIElement
+from agent_controller.perception.detectors.icon_caption import IconCaptioner
+from agent_controller.perception.detectors.icon_detect import IconDetector
 
 logger = logging.getLogger(__name__)
 
 
-class OmniParserDetector(BaseDetector):
-    """High-accuracy UI detector backed by Microsoft OmniParser.
+def _resolve_device(device: str) -> str:
+    """Resolve "auto" to cuda when available, else cpu."""
+    if device != "auto":
+        return device
+    try:
+        import torch
 
-    The model (icon detection + captioning, ~2-3GB) is loaded lazily on the
-    first ``detect`` call. transformers/torch and the weights are optional
-    dependencies; if they are missing a clear RuntimeError is raised instead
-    of an opaque ImportError.
+        if torch.cuda.is_available():
+            return "cuda"
+    except Exception:  # noqa: BLE001
+        pass
+    return "cpu"
+
+
+class OmniParserDetector(BaseDetector):
+    """OmniParser v2 detector: YOLOv8 icon_detect + optional Florence-2 caption.
+
+    Detection (YOLO) is always run; captioning (Florence-2) is optional and,
+    if it fails, degrades to detection-only rather than failing the whole call.
     """
 
-    def __init__(self, model_id: str = "microsoft/OmniParser-v2.0"):
-        self.model_id = model_id
-        self._model: Optional[object] = None
+    def __init__(
+        self,
+        weights_dir: Optional[str] = None,
+        enable_caption: Optional[bool] = None,
+        device: Optional[str] = None,
+    ):
+        from agent_controller.config import settings
 
-    def _load_model(self) -> object:
-        # Real loading logic: transformers / OmniParser pipeline. This is the
-        # integration point; environments without the weights raise ImportError
-        # here, which detect() converts into an actionable RuntimeError.
-        from transformers import AutoModelForObjectDetection  # noqa: F401
-
-        raise ImportError(
-            "OmniParser weights/pipeline not yet wired; install transformers "
-            "and configure model weights to enable this backend."
+        weights_dir = (
+            weights_dir if weights_dir is not None else settings.omniparser_weights_dir
         )
+        self.enable_caption = (
+            enable_caption
+            if enable_caption is not None
+            else settings.omniparser_enable_caption
+        )
+        resolved = _resolve_device(device or settings.omniparser_device)
+
+        det_weights = os.path.join(weights_dir, "icon_detect", "model.pt")
+        cap_weights = os.path.join(weights_dir, "icon_caption_florence")
+
+        self._detector = IconDetector(weights_path=det_weights, device=resolved)
+        self._captioner = IconCaptioner(weights_path=cap_weights, device=resolved)
 
     def detect(self, image: Image.Image) -> List[UIElement]:
-        if self._model is None:
+        detections = self._detector.detect(image)
+        if not detections:
+            return []
+
+        captions: List[str] = []
+        if self.enable_caption:
             try:
-                self._model = self._load_model()
-            except Exception as exc:  # noqa: BLE001
-                raise RuntimeError(
-                    "OmniParser backend unavailable: "
-                    f"{exc}. Use DETECTOR_BACKEND=opencv as a fallback."
-                ) from exc
-        # Placeholder: real implementation will map model output to UIElements.
-        raise RuntimeError(
-            "OmniParser inference not implemented; model loaded but mapping "
-            "to UIElement is pending."
-        )
+                captions = self._captioner.caption(
+                    image, [d.bbox for d in detections]
+                )
+            except Exception as exc:  # noqa: BLE001 - caption is best-effort
+                logger.warning(
+                    "Florence-2 captioning failed (%s); degrading to detection-only",
+                    exc,
+                )
+                captions = []
+
+        elements: List[UIElement] = []
+        for i, d in enumerate(detections):
+            text = captions[i] if i < len(captions) else ""
+            elements.append(
+                UIElement(type="icon", bbox=d.bbox, confidence=d.confidence, text=text)
+            )
+        return elements
