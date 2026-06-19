@@ -73,3 +73,28 @@ def test_get_detector_opencv():
     from agent_controller.perception.detectors.opencv import OpenCVDetector
 
     assert isinstance(get_detector("opencv"), OpenCVDetector)
+
+
+def test_omniparser_detector_constructs_without_model():
+    from agent_controller.perception.detectors.omniparser import OmniParserDetector
+
+    det = OmniParserDetector()
+    assert det is not None
+
+
+def test_omniparser_detect_raises_helpful_error_when_deps_missing(monkeypatch):
+    from PIL import Image
+    import agent_controller.perception.detectors.omniparser as op
+
+    det = op.OmniParserDetector()
+
+    def boom():
+        raise ImportError("transformers not installed")
+
+    monkeypatch.setattr(det, "_load_model", boom)
+    img = Image.new("RGB", (100, 100), color="white")
+    try:
+        det.detect(img)
+        assert False, "should raise"
+    except RuntimeError as e:
+        assert "OmniParser" in str(e)
