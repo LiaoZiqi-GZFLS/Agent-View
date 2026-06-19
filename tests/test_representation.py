@@ -140,3 +140,26 @@ def test_assign_ids_reading_order_left_to_right():
     ids = {m.element.text: m.element_id for m in reg.assign_ids([right, left])}
     assert ids["L"] == "btn_1"
     assert ids["R"] == "btn_2"
+
+
+from agent_controller.perception.window import WindowInfo
+
+
+def test_markup_includes_window_header():
+    elements = [
+        UIElement(type="button", bbox=(10, 10, 50, 20), confidence=0.9, text="OK"),
+    ]
+    window = WindowInfo(title="Calculator", rect=(0, 0, 400, 600), is_active=True)
+    rep = ScreenRepresentation(elements, window=window)
+    markup = rep.to_markup()
+    assert "Calculator" in markup
+    assert markup.splitlines()[0].startswith("# window")
+
+
+def test_markup_without_window_has_no_header():
+    elements = [
+        UIElement(type="button", bbox=(10, 10, 50, 20), confidence=0.9, text="OK"),
+    ]
+    rep = ScreenRepresentation(elements)
+    markup = rep.to_markup()
+    assert not markup.startswith("# window")
