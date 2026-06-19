@@ -56,8 +56,8 @@ python -m agent_controller.cli "打开计算器，计算 1 + 1"
 - **LLM 统一调用**：[litellm](https://docs.litellm.ai/)（参考 AIRI / xsai 的统一 provider 思路）
 - **截图**：mss + Pillow
 - **OCR**：EasyOCR（默认，中英文）/ PaddleOCR（可选，通过 `OCR_BACKEND` 切换）
-- **元素检测**：可插拔 `UIDetector`（当前为 mock 后端，预留 OmniParser / 自训练 YOLO）
-- **执行**：pyautogui + pyperclip
+- **元素检测**：OpenCV 启发式（默认，零模型依赖）/ OmniParser（可选，需本地模型）/ mock；通过 `DETECTOR_BACKEND` 切换
+- **执行**：pyautogui + pyperclip（点击前按显示器 DPI 做物理→逻辑坐标换算）
 
 ## 配置项
 
@@ -69,7 +69,7 @@ python -m agent_controller.cli "打开计算器，计算 1 + 1"
 | `LLM_API_KEY` | — | LLM API Key |
 | `LLM_BASE_URL` | — | 可选自定义 base url |
 | `OCR_BACKEND` | `easyocr` | `easyocr` 或 `paddleocr` |
-| `DETECTOR_BACKEND` | `mock` | 元素检测后端 |
+| `DETECTOR_BACKEND` | `opencv` | `opencv` / `omniparser` / `mock` |
 
 ## 测试
 
@@ -81,12 +81,16 @@ pytest -q
 
 - 当前仅在 Windows 上验证；纯视觉方案设计上跨平台，后续可扩展 macOS/Linux。
 - 首次运行 OCR 会自动下载模型。
-- 元素检测目前是 mock 后端，接入 OmniParser 或自训练 YOLO 后即可在真实界面上工作。
+- 默认 OpenCV 启发式检测器可在真实界面上工作；需要更高精度时切换 `DETECTOR_BACKEND=omniparser`（需配置本地模型）。
 - `launch_app` 启动需要管理员权限的应用时可能受限。
 
 ## 路线图
 
-- [ ] 接入真实 UI 元素检测模型（OmniParser / YOLO）
+- [x] 接入真实 UI 元素检测模型（OpenCV 启发式已落地；OmniParser 骨架就绪，待接入推理）
+- [x] DPI / 缩放坐标换算
+- [x] 感知去重与确定性元素 ID
+- [ ] OmniParser 真实推理映射
+- [ ] 操作前后截图对比接入工具层（比较工具已实现）
 - [ ] 动作记忆层（记录成功路径，相似任务复用）
 - [ ] checkpoint 与状态恢复（错误恢复 Level 4）
 - [ ] 跨平台执行层（macOS / Linux）

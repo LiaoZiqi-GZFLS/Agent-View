@@ -421,14 +421,16 @@ class LaunchAppTool(Tool):
 
 ### 8.3 接入真实检测器前必须处理（来自最终代码评审的遗留项）
 
-第一版用 mock 检测器跑通了骨架。在用 OmniParser / YOLO 等真实检测器替换 mock 前，必须先解决：
+第一版用 mock 检测器跑通了骨架。第二阶段（2026-06-19）已落地 OpenCV/OmniParser 双后端检测器，并处理了以下遗留项：
 
-- [ ] **感知去重**：`get_screen_representation()` 目前把 OCR 文本区域直接追加到视觉元素后面。真实检测器若已返回带文本的元素，会与 OCR 结果产生重复标记，需按 bbox 重叠做合并去重。
-- [ ] **元素 ID 稳定性**：`ElementRegistry.assign_ids()` 每次截图重置计数器。真实检测器非确定性输出会导致 `btn_1` 在两次截图间指向不同元素。需引入基于元素特征的稳定 ID 或跨帧匹配。
-- [ ] **DPI / 缩放换算**：mss 截取物理像素，pyautogui 用逻辑坐标。高 DPI 显示器上点击会偏移，需统一坐标系。
-- [ ] **动作重试接线**：`with_retry` 已实现并测试，但尚未接入 tools。需谨慎区分「可重试的瞬时失败」与「重试无意义的失败（如元素不存在）」。
-- [ ] **操作前后截图对比**：用于验证动作是否生效，是错误恢复 Level 3 自我纠正的基础。
-- [ ] **窗口信息纳入表示**：当前 `WindowInfo` 未进入喂给 LLM 的屏幕表示。
+- [x] **感知去重**：`get_screen_representation()` 现用 `deduplicate_elements()` 按 bbox IoU 合并视觉元素与 OCR 文本，带文字者优先保留。
+- [x] **元素 ID 稳定性**：`ElementRegistry.assign_ids()` 改为按阅读顺序（y 行带 + x）确定性排序后分配，检测器返回顺序不影响 ID。
+- [x] **DPI / 缩放换算**：`CoordinateScaler` 探测物理/逻辑像素比，`ActionExecutor` 所有坐标动作点击前换算。
+- [x] **动作重试接线**：截图捕获经 `with_retry` 包裹（`_capture_screen`），处理瞬时 grab 失败。
+- [x] **窗口信息纳入表示**：`ScreenRepresentation` 接受 `WindowInfo`，`to_markup()` 输出 `# window:` 头部。
+- [x] **截图差异比较工具**：`perception/compare.images_differ` 已实现，待接入工具层做操作后验证。
+- [ ] **操作前后截图对比接入工具层**：比较工具已就绪，但 tools 尚未在动作后调用它做自我纠正（错误恢复 Level 3）。
+- [ ] **OmniParser 真实推理映射**：当前为懒加载骨架 + 清晰降级错误，待接入权重与输出映射。
 
 ---
 
