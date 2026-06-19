@@ -119,3 +119,24 @@ def test_resolve_unknown_returns_none():
     ]
     rep = ScreenRepresentation(elements)
     assert rep.resolve("nonexistent") is None
+
+
+def test_assign_ids_is_order_independent():
+    a = UIElement(type="button", bbox=(10, 10, 40, 20), confidence=0.9, text="A")
+    b = UIElement(type="button", bbox=(10, 60, 40, 20), confidence=0.9, text="B")
+    reg1 = ElementRegistry()
+    ids_forward = {m.element.text: m.element_id for m in reg1.assign_ids([a, b])}
+    reg2 = ElementRegistry()
+    ids_reversed = {m.element.text: m.element_id for m in reg2.assign_ids([b, a])}
+    assert ids_forward == ids_reversed
+    assert ids_forward["A"] == "btn_1"
+    assert ids_forward["B"] == "btn_2"
+
+
+def test_assign_ids_reading_order_left_to_right():
+    left = UIElement(type="button", bbox=(10, 10, 40, 20), confidence=0.9, text="L")
+    right = UIElement(type="button", bbox=(200, 12, 40, 20), confidence=0.9, text="R")
+    reg = ElementRegistry()
+    ids = {m.element.text: m.element_id for m in reg.assign_ids([right, left])}
+    assert ids["L"] == "btn_1"
+    assert ids["R"] == "btn_2"

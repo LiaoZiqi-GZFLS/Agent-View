@@ -15,17 +15,23 @@ class ElementRegistry:
         self._type_counters: dict = {}
 
     def assign_ids(self, elements: List[UIElement]) -> List[MarkedElement]:
-        """Assign stable, type-prefixed IDs to a list of UI elements.
+        """Assign deterministic, type-prefixed IDs in reading order.
 
-        This resets the registry's internal state on every call by design:
-        each screenshot is treated as an independent observation, so IDs from
-        a previous screen are intentionally discarded. Callers must not hold
-        IDs across screenshots.
+        Elements are sorted top-to-bottom then left-to-right before IDs are
+        assigned, so the same on-screen layout yields the same IDs regardless
+        of the order the detector returns them in. The registry resets state
+        on every call: each screenshot is an independent observation.
         """
         self._elements.clear()
         self._type_counters.clear()
+        ordered = sorted(
+            elements,
+            # Quantize y into 20px row bands so elements on roughly the same
+            # row are ordered left-to-right by x.
+            key=lambda el: (round(el.bbox[1] / 20), el.bbox[0]),
+        )
         marked = []
-        for el in elements:
+        for el in ordered:
             prefix = self._prefix_for_type(el.type)
             count = self._type_counters.get(prefix, 0) + 1
             self._type_counters[prefix] = count
