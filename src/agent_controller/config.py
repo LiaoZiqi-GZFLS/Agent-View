@@ -21,7 +21,7 @@ class Settings(BaseSettings):
     vision_base_url: str = ""
 
     # Detection
-    detector_backend: Literal["mock", "omniparser"] = "mock"
+    detector_backend: Literal["mock", "opencv", "omniparser"] = "opencv"
 
     # OCR
     ocr_backend: Literal["easyocr", "paddleocr"] = "easyocr"

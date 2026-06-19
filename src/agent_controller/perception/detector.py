@@ -1,5 +1,6 @@
+from abc import ABC, abstractmethod
 from dataclasses import dataclass
-from typing import List, Tuple
+from typing import List, Optional, Tuple
 
 from PIL import Image
 
@@ -9,7 +10,7 @@ class UIElement:
     """A detected UI element.
 
     Attributes:
-        type: Element type, e.g. "button", "input".
+        type: Element type, e.g. "button", "input", "element".
         bbox: Bounding box as (left, top, width, height).
         confidence: Detection confidence score in [0, 1].
         text: Optional text label or content.
@@ -20,16 +21,18 @@ class UIElement:
     text: str = ""
 
 
-class UIDetector:
-    def __init__(self, backend: str = "mock"):
-        self.backend = backend
+class BaseDetector(ABC):
+    """Interface for UI element detectors."""
+
+    @abstractmethod
+    def detect(self, image: Image.Image) -> List[UIElement]:
+        ...
+
+
+class MockDetector(BaseDetector):
+    """Deterministic placeholder detector used for tests and smoke runs."""
 
     def detect(self, image: Image.Image) -> List[UIElement]:
-        if self.backend == "mock":
-            return self._mock_detect(image)
-        raise NotImplementedError(f"Backend {self.backend} not implemented yet")
-
-    def _mock_detect(self, image: Image.Image) -> List[UIElement]:
         w, h = image.size
         return [
             UIElement(
@@ -45,3 +48,32 @@ class UIDetector:
                 text="Input",
             ),
         ]
+
+
+def get_detector(backend: Optional[str] = None) -> BaseDetector:
+    """Return a detector for the given backend (defaults to settings)."""
+    from agent_controller.config import settings
+
+    backend = backend or settings.detector_backend
+    if backend == "mock":
+        return MockDetector()
+    if backend == "opencv":
+        from agent_controller.perception.detectors.opencv import OpenCVDetector
+
+        return OpenCVDetector()
+    if backend == "omniparser":
+        from agent_controller.perception.detectors.omniparser import OmniParserDetector
+
+        return OmniParserDetector()
+    raise ValueError(f"Unknown detector backend: {backend}")
+
+
+class UIDetector(BaseDetector):
+    """Backward-compatible facade that delegates to the backend detector."""
+
+    def __init__(self, backend: str = "mock"):
+        self.backend = backend
+        self._impl = get_detector(backend)
+
+    def detect(self, image: Image.Image) -> List[UIElement]:
+        return self._impl.detect(image)

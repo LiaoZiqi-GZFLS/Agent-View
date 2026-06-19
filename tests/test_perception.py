@@ -83,7 +83,6 @@ def test_mock_detector_finds_button():
 
 
 def test_unsupported_backend_raises():
-    detector = UIDetector(backend="not_a_backend")
-    img = Image.new("RGB", (100, 100), color="white")
-    with pytest.raises(NotImplementedError):
-        detector.detect(img)
+    # The detector factory rejects unknown backends at construction time.
+    with pytest.raises(ValueError):
+        UIDetector(backend="not_a_backend")
