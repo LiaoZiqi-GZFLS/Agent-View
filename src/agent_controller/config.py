@@ -26,6 +26,11 @@ class Settings(BaseSettings):
     # OCR
     ocr_backend: Literal["easyocr", "paddleocr"] = "easyocr"
 
+    # OmniParser
+    omniparser_weights_dir: str = "weights"
+    omniparser_enable_caption: bool = False
+    omniparser_device: Literal["auto", "cuda", "cpu"] = "auto"
+
     # Logging
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
 
