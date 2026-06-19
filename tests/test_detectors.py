@@ -37,3 +37,39 @@ def test_legacy_uidetector_still_works():
     img = Image.new("RGB", (300, 200), color="white")
     elements = UIDetector(backend="mock").detect(img)
     assert len(elements) > 0
+
+
+def test_opencv_detector_finds_drawn_rectangle():
+    from PIL import ImageDraw
+    from agent_controller.perception.detectors.opencv import OpenCVDetector
+
+    img = Image.new("RGB", (400, 300), color="white")
+    draw = ImageDraw.Draw(img)
+    draw.rectangle([50, 50, 200, 120], outline="black", width=3)
+
+    elements = OpenCVDetector(min_width=20, min_height=15).detect(img)
+    assert len(elements) > 0
+
+    def overlaps(b):
+        x, y, w, h = b
+        return x < 200 and y < 120 and x + w > 50 and y + h > 50
+
+    assert any(overlaps(e.bbox) for e in elements)
+    assert all(e.type == "element" for e in elements)
+
+
+def test_opencv_detector_filters_tiny_noise():
+    from PIL import ImageDraw
+    from agent_controller.perception.detectors.opencv import OpenCVDetector
+
+    img = Image.new("RGB", (200, 200), color="white")
+    draw = ImageDraw.Draw(img)
+    draw.rectangle([10, 10, 14, 14], outline="black")
+    elements = OpenCVDetector(min_width=30, min_height=30).detect(img)
+    assert all(e.bbox[2] >= 30 and e.bbox[3] >= 30 for e in elements)
+
+
+def test_get_detector_opencv():
+    from agent_controller.perception.detectors.opencv import OpenCVDetector
+
+    assert isinstance(get_detector("opencv"), OpenCVDetector)
