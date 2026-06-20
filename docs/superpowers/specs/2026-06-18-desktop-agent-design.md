@@ -430,7 +430,7 @@ class LaunchAppTool(Tool):
 - [x] **窗口信息纳入表示**：`ScreenRepresentation` 接受 `WindowInfo`，`to_markup()` 输出 `# window:` 头部。
 - [x] **截图差异比较工具**：`perception/compare.images_differ` 已实现，待接入工具层做操作后验证。
 - [ ] **操作前后截图对比接入工具层**：比较工具已就绪，但 tools 尚未在动作后调用它做自我纠正（错误恢复 Level 3）。
-- [ ] **OmniParser 真实推理映射**：当前为懒加载骨架 + 清晰降级错误，待接入权重与输出映射。
+- [x] **OmniParser 真实推理映射**：已接入 YOLOv8 检测 + 可选 Florence-2 描述（2026-06-20）。权重经 `scripts/download_omniparser_weights.py` 从 GitHub Release（`LiaoZiqi-GZFLS/omniparser-weights`）下载，caption 需独立 venv（`transformers==4.49.0`，见 `requirements-caption.txt`）。
 
 ---
 
