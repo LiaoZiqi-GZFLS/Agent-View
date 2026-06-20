@@ -428,8 +428,8 @@ class LaunchAppTool(Tool):
 - [x] **DPI / 缩放换算**：`CoordinateScaler` 探测物理/逻辑像素比，`ActionExecutor` 所有坐标动作点击前换算。
 - [x] **动作重试接线**：截图捕获经 `with_retry` 包裹（`_capture_screen`），处理瞬时 grab 失败。
 - [x] **窗口信息纳入表示**：`ScreenRepresentation` 接受 `WindowInfo`，`to_markup()` 输出 `# window:` 头部。
-- [x] **截图差异比较工具**：`perception/compare.images_differ` 已实现，待接入工具层做操作后验证。
-- [ ] **操作前后截图对比接入工具层**：比较工具已就绪，但 tools 尚未在动作后调用它做自我纠正（错误恢复 Level 3）。
+- [x] **截图差异比较工具**：`perception/compare.images_differ` 已实现，已接入工具层做操作后验证。
+- [x] **操作前后截图对比接入工具层**（2026-06-20）：`ClickTool`/`TypeTool` 动作后截图对比，把「屏幕已变化/无变化」反馈给 LLM（错误恢复 Level 3，只报告不自动重试，由 `VERIFY_ACTIONS` 控制）。
 - [x] **OmniParser 真实推理映射**：已接入 YOLOv8 检测 + 可选 Florence-2 描述（2026-06-20）。权重经 `scripts/download_omniparser_weights.py` 从 GitHub Release（`LiaoZiqi-GZFLS/omniparser-weights`）下载，caption 需独立 venv（`transformers==4.49.0`，见 `requirements-caption.txt`）。
 
 ---

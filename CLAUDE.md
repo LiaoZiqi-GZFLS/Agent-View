@@ -51,6 +51,7 @@ screenshot+OCR+detect   ID tagging + markup        resolve ref → click/type
 - **Dedup keeps the richer element.** `deduplicate_elements` (merge.py) drops boxes with IoU > 0.6 against a kept one; priority is text-bearing first, then higher confidence. This is how OCR text regions and visual detections of the same widget get merged.
 - **Soft degradation in OmniParser.** Detection (YOLO) always runs; captioning (Florence-2) is optional and, on failure, logs a warning and degrades to detection-only rather than failing the call. Florence-2 forces `attn_implementation="sdpa"` to avoid a flash_attn dependency on Python 3.13.
 - **Captioning needs an isolated env.** Florence-2's vendored remote code is incompatible with `transformers >= 4.50` (KV-cache format change). Enabling caption (`OMNIPARSER_ENABLE_CAPTION=true`) requires a dedicated venv pinned to `transformers==4.49.0` via `requirements-caption.txt` — do not pin 4.49 globally. Run with `HF_HUB_OFFLINE=1` once weights are local. Detection-only needs none of this.
+- **动作生效验证（best-effort）.** `ClickTool`/`TypeTool` 在 `settings.verify_actions`（默认 `true`）开启时，动作前后各截一次屏（复用 `perception._capture_screen`），用 `compare.images_differ` 判断屏幕是否变化，把结论子句（`agent/verify.py` 的 `describe_change`）追加到返回字符串供 LLM 判断（错误恢复 Level 3，只报告不自动重试）。截图/对比失败只降级为「could not verify」，绝不掩盖动作已执行。`PressTool`/`LaunchAppTool` 不接入（生效语义模糊）。
 
 ## Testing notes
 
