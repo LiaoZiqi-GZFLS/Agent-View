@@ -1,0 +1,23 @@
+# Optional dependencies for OmniParser icon *captioning* (Florence-2).
+#
+# Install these ONLY if you set OMNIPARSER_ENABLE_CAPTION=true. Detection
+# (YOLOv8 icon_detect) does NOT need anything here.
+#
+# IMPORTANT — install into a DEDICATED virtualenv:
+#   Florence-2's vendored remote code is incompatible with transformers >= 4.50
+#   (the KV-cache format changed: prepare_inputs_for_generation assumes the old
+#   tuple layout, and the model lacks _supports_sdpa). It is verified working on
+#   transformers==4.49.0 with Python 3.13. Pinning 4.49 globally would clash with
+#   other tools that require newer transformers (e.g. vllm), so keep it isolated:
+#
+#     python -m venv .venv --system-site-packages
+#     .venv/Scripts/python -m pip install -r requirements-caption.txt
+#
+# Weights layout expected at weights/icon_caption_florence/ (see README):
+#   the OmniParser-finetuned model.safetensors + Florence-2's code/processor
+#   files, with config.json auto_map de-prefixed to local references.
+
+torch>=2.0.0
+transformers==4.49.0
+einops==0.8.0
+timm>=1.0.0

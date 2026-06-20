@@ -21,3 +21,8 @@ dependencies = [
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.pytest.ini_options]
+markers = [
+    "integration: tests that require OmniParser weights and real models (deselect with '-m \"not integration\"')",
+]

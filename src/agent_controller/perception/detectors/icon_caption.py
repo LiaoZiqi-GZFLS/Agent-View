@@ -71,10 +71,14 @@ class IconCaptioner:
         inputs = self._processor(
             text=_CAPTION_PROMPT, images=crop, return_tensors="pt"
         ).to(self.device)
+        # pixel_values must match the model's weight dtype (float16 on CUDA),
+        # while input_ids stay integer. Casting only the float tensor avoids the
+        # "Input type (float) and bias type (Half)" mismatch under fp16.
+        pixel_values = inputs["pixel_values"].to(self._model.dtype)
         with torch.no_grad():
             generated_ids = self._model.generate(
                 input_ids=inputs["input_ids"],
-                pixel_values=inputs["pixel_values"],
+                pixel_values=pixel_values,
                 max_new_tokens=64,
                 num_beams=1,
                 do_sample=False,

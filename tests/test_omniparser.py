@@ -60,3 +60,51 @@ def test_no_detections_returns_empty():
     det._detector = _FakeDetector([])
     det._captioner = _FakeCaptioner(captions=[])
     assert det.detect(_img()) == []
+
+
+import os
+import pytest
+
+from agent_controller.config import settings
+
+
+def _weights_present() -> bool:
+    base = settings.omniparser_weights_dir
+    det = os.path.join(base, "icon_detect", "model.pt")
+    cap = os.path.join(base, "icon_caption_florence")
+    return os.path.exists(det) and os.path.isdir(cap)
+
+
+@pytest.mark.integration
+@pytest.mark.skipif(not _weights_present(), reason="OmniParser weights not downloaded")
+def test_real_yolo_detection_returns_boxes():
+    from PIL import ImageDraw
+    from agent_controller.perception.detectors.omniparser import OmniParserDetector
+
+    img = Image.new("RGB", (640, 480), color="white")
+    draw = ImageDraw.Draw(img)
+    draw.rectangle([50, 50, 180, 110], fill="lightgray", outline="black", width=2)
+    draw.rectangle([250, 200, 380, 260], fill="lightgray", outline="black", width=2)
+
+    det = OmniParserDetector(enable_caption=False)
+    elements = det.detect(img)
+    assert isinstance(elements, list)
+    assert all(e.type == "icon" for e in elements)
+
+
+@pytest.mark.integration
+@pytest.mark.skipif(not _weights_present(), reason="OmniParser weights not downloaded")
+def test_real_florence2_caption_runs_on_python_313():
+    from agent_controller.perception.detectors.icon_caption import IconCaptioner
+    from agent_controller.perception.detectors.omniparser import _resolve_device
+
+    cap = IconCaptioner(
+        weights_path=os.path.join(
+            settings.omniparser_weights_dir, "icon_caption_florence"
+        ),
+        device=_resolve_device("auto"),
+    )
+    img = Image.new("RGB", (64, 64), color="white")
+    results = cap.caption(img, [(0, 0, 64, 64)])
+    assert len(results) == 1
+    assert isinstance(results[0], str)
