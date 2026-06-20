@@ -38,3 +38,8 @@ def test_omniparser_defaults():
     assert s.omniparser_weights_dir == "weights"
     assert s.omniparser_enable_caption is False
     assert s.omniparser_device == "auto"
+
+
+def test_verify_actions_default_true():
+    s = Settings()
+    assert s.verify_actions is True

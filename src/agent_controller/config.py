@@ -31,6 +31,9 @@ class Settings(BaseSettings):
     omniparser_enable_caption: bool = False
     omniparser_device: Literal["auto", "cuda", "cpu"] = "auto"
 
+    # Action verification (post-action screenshot diff)
+    verify_actions: bool = True
+
     # Logging
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
 
