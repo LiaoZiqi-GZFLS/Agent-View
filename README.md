@@ -77,11 +77,65 @@ python -m agent_controller.cli "打开计算器，计算 1 + 1"
 pytest -q
 ```
 
+## OmniParser 权重（可选，仅 `DETECTOR_BACKEND=omniparser`）
+
+OpenCV 检测器零模型依赖、开箱即用；需要更高精度时切换到 OmniParser，需准备本地权重，放在 `weights/` 下（已加入 `.gitignore`，不入库）。最终目录结构：
+
+```
+weights/
+├── icon_detect/                  # YOLOv8 检测（必需）
+│   ├── model.pt
+│   ├── model.yaml
+│   └── train_args.yaml
+└── icon_caption_florence/        # Florence-2 描述（仅开启 caption 时需要）
+    ├── model.safetensors         # OmniParser 微调权重
+    ├── config.json               # auto_map 需去掉 microsoft/Florence-2-base-ft-- 前缀
+    ├── configuration_florence2.py / modeling_florence2.py / processing_florence2.py
+    ├── preprocessor_config.json / tokenizer.json / tokenizer_config.json / vocab.json
+    └── generation_config.json
+```
+
+下载脚本默认从 GitHub Release 拉取预打包的权重 zip（快、无 HF 限流、国内可达），并自动修正 caption 的 `auto_map` 为本地引用：
+
+```bash
+python scripts/download_omniparser_weights.py            # 仅检测，拉 ~36MB
+python scripts/download_omniparser_weights.py --caption  # 检测 + Florence-2，额外 ~900MB
+
+# 默认仓库 LiaoZiqi-GZFLS/omniparser-weights@v2.0；自建可覆盖：
+#   --release-base https://github.com/<owner>/<repo>/releases/download/<tag>
+#   或设环境变量 OMNIPARSER_RELEASE_BASE
+```
+
+也可回退到 Hugging Face 源（仅检测权重完整，caption 需另行补全代码文件）：
+
+```bash
+python scripts/download_omniparser_weights.py --source hf
+# 国内加速：先 set HF_ENDPOINT=https://hf-mirror.com
+```
+
+打包/发布权重（维护者用）：`python scripts/package_weights.py` 生成 `dist/*.zip`，再 `gh release upload` 到权重仓。
+
+### 启用 caption（Florence-2）
+
+Florence-2 的 remote 代码与 `transformers >= 4.50` 不兼容（KV-cache 格式变更），需**独立 venv** 固定 `transformers==4.49.0`，避免污染全局环境（验证于 Python 3.13 + CUDA）：
+
+```bash
+python -m venv .venv --system-site-packages
+.venv/Scripts/python -m pip install -r requirements-caption.txt   # transformers==4.49.0 + timm + einops
+
+# .env 中开启
+#   DETECTOR_BACKEND=omniparser
+#   OMNIPARSER_ENABLE_CAPTION=true
+HF_HUB_OFFLINE=1 .venv/Scripts/python -m agent_controller.cli "你的任务"
+```
+
+权重就位后可跑集成测试验证真实推理：`pytest -m integration -q`。
+
 ## 注意事项
 
 - 当前仅在 Windows 上验证；纯视觉方案设计上跨平台，后续可扩展 macOS/Linux。
 - 首次运行 OCR 会自动下载模型。
-- 默认 OpenCV 启发式检测器可在真实界面上工作；需要更高精度时切换 `DETECTOR_BACKEND=omniparser`（需配置本地模型）。
+- 默认 OpenCV 启发式检测器可在真实界面上工作；需要更高精度时切换 `DETECTOR_BACKEND=omniparser`（需配置本地模型，见上）。
 - `launch_app` 启动需要管理员权限的应用时可能受限。
 
 ## 路线图

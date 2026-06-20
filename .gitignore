@@ -18,6 +18,12 @@ env/
 # Environment / secrets
 .env
 
+# Model weights (large; download/host separately — see README)
+weights/
+
+# Packaged weight archives for release upload
+dist/
+
 # Brainstorming companion artifacts
 .superpowers/
 
