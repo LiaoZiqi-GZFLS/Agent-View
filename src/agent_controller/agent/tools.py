@@ -1,10 +1,34 @@
 from smolagents import Tool
 
 from agent_controller.action.executor import ActionExecutor
+from agent_controller.agent.verify import describe_change
+from agent_controller.config import settings
+from agent_controller.perception import _capture_screen, get_screen_representation
 
 # Shared executor instance: actions are stateless w.r.t. each other, and a
 # single instance avoids re-configuring pyautogui in every tool.
 _EXECUTOR = ActionExecutor()
+
+
+def _capture_or_none():
+    """Best-effort screenshot: never raises, returns None on failure."""
+    try:
+        return _capture_screen()
+    except Exception:  # noqa: BLE001 - verification is best-effort
+        return None
+
+
+def _verify_clause(before) -> str:
+    """Capture an 'after' screenshot and describe the change vs ``before``.
+
+    Best-effort: returns a "could not verify" clause when ``before`` is None
+    (pre-capture failed) or the post-capture fails, so verification never
+    masks the fact that the action already ran.
+    """
+    if before is None:
+        return "; could not verify (screenshot failed)"
+    after = _capture_or_none()
+    return "; " + describe_change(before, after)
 
 
 class ScreenshotTool(Tool):
@@ -35,8 +59,6 @@ class ClickTool(Tool):
         self.executor = _EXECUTOR
 
     def forward(self, target: str) -> str:
-        from agent_controller.perception import get_screen_representation
-
         rep = get_screen_representation()
         resolved = rep.resolve(target)
         if resolved is None:
@@ -44,8 +66,13 @@ class ClickTool(Tool):
         x, y, w, h = resolved.element.bbox
         cx = x + w // 2
         cy = y + h // 2
+
+        before = _capture_or_none() if settings.verify_actions else None
         self.executor.click(cx, cy)
-        return f"Clicked target '{target}' at ({cx}, {cy})"
+        msg = f"Clicked target '{target}' at ({cx}, {cy})"
+        if settings.verify_actions:
+            msg += _verify_clause(before)
+        return msg
 
 
 class TypeTool(Tool):
@@ -68,8 +95,6 @@ class TypeTool(Tool):
         self.executor = _EXECUTOR
 
     def forward(self, target: str, text: str) -> str:
-        from agent_controller.perception import get_screen_representation
-
         rep = get_screen_representation()
         resolved = rep.resolve(target)
         if resolved is None:
@@ -77,9 +102,14 @@ class TypeTool(Tool):
         x, y, w, h = resolved.element.bbox
         cx = x + w // 2
         cy = y + h // 2
+
+        before = _capture_or_none() if settings.verify_actions else None
         self.executor.click(cx, cy)
         self.executor.type_text(text)
-        return f"Typed '{text}' into target '{target}' at ({cx}, {cy})"
+        msg = f"Typed '{text}' into target '{target}' at ({cx}, {cy})"
+        if settings.verify_actions:
+            msg += _verify_clause(before)
+        return msg
 
 
 class PressTool(Tool):
