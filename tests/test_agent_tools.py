@@ -63,7 +63,6 @@ def test_click_no_report_when_verify_off():
     assert "screen" not in result  # 无验证子句
     assert "Clicked" in result
 
-
 from agent_controller.memory.recorder import (
     TrajectoryRecorder, set_current_recorder, clear_current_recorder,
 )
@@ -100,15 +99,45 @@ def test_press_records_step_without_recorder_is_noop():
     assert "Pressed" in result
 
 
-def test_launch_app_records_step_when_recorder_active():
-    tool = LaunchAppTool()
+def test_type_records_step_with_outcome():
+    tool = TypeTool()
     rec = TrajectoryRecorder(task="t", app="")
     set_current_recorder(rec)
     try:
-        with patch.object(tool, "executor"):
-            tool.forward("calc")
+        with patch.object(tool, "executor"), \
+             patch("agent_controller.agent.tools.get_screen_representation", _fake_rep), \
+             patch("agent_controller.agent.tools._capture_screen",
+                   side_effect=[Image.new("RGB", (40, 40), "white"),
+                                Image.new("RGB", (40, 40), "black")]), \
+             patch("agent_controller.agent.tools.settings") as st:
+            st.verify_actions = True
+            tool.forward("input_1", "hello")
     finally:
         clear_current_recorder()
     assert len(rec.steps) == 1
-    assert rec.steps[0].tool == "launch_app"
-    assert rec.steps[0].app_name == "calc"
+    step = rec.steps[0]
+    assert step.tool == "type"
+    assert step.target == "input_1"
+    assert step.text == "hello"
+    assert step.coords == (20, 20)
+    assert step.outcome == "changed"
+
+
+def test_click_does_not_record_step_when_action_raises():
+    # If the action itself raises, the step is recorded AFTER the action,
+    # so nothing should be recorded and the exception propagates.
+    import pytest
+    tool = ClickTool()
+    rec = TrajectoryRecorder(task="t", app="")
+    set_current_recorder(rec)
+    try:
+        with patch.object(tool, "executor") as ex, \
+             patch("agent_controller.agent.tools.get_screen_representation", _fake_rep), \
+             patch("agent_controller.agent.tools.settings") as st:
+            st.verify_actions = False
+            ex.click.side_effect = RuntimeError("boom")
+            with pytest.raises(RuntimeError):
+                tool.forward("btn_1")
+    finally:
+        clear_current_recorder()
+    assert rec.steps == []
