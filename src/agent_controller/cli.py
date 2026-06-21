@@ -12,19 +12,22 @@ from agent_controller.agent.tools import (
     ClickTool,
     LaunchAppTool,
     PressTool,
+    RecallTool,
     ScreenshotTool,
     TypeTool,
 )
 from agent_controller.config import settings
+from agent_controller.memory.runner import run_task
 
 
 INSTRUCTIONS = """你是一名桌面操控助手。你可以通过截图观察屏幕，并通过鼠标、键盘操作电脑。
 
 工作流程：
-1. 操作前先调用 screenshot() 观察当前屏幕，它会返回带 ID 的元素列表。
-2. 点击或输入时，优先使用元素 ID（如 btn_1）；找不到时可用文本标签或 "x,y" 坐标。
-3. 每次操作后再次截图确认结果，必要时重试。
-4. 完成任务后用 final_answer() 返回结果。
+1. 开始任务前，先调用 recall(task) 查看是否有相似历史任务的成功路径，有则参考、无则正常进行。
+2. 操作前先调用 screenshot() 观察当前屏幕，它会返回带 ID 的元素列表。
+3. 点击或输入时，优先使用元素 ID（如 btn_1）；找不到时可用文本标签或 "x,y" 坐标。
+4. 每次操作后再次截图确认结果，必要时重试。
+5. 完成任务后用 final_answer() 返回结果。
 """
 
 
@@ -36,6 +39,7 @@ def create_agent() -> CodeAgent:
         api_base=settings.llm_base_url or None,
     )
     tools = [
+        RecallTool(),
         ScreenshotTool(),
         ClickTool(),
         TypeTool(),
@@ -51,7 +55,7 @@ def main() -> None:
     args = parser.parse_args()
 
     agent = create_agent()
-    result = agent.run(args.task)
+    result = run_task(agent, args.task)
     print(result)
 
 
