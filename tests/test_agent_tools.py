@@ -197,3 +197,14 @@ def test_recall_returns_markup_for_stored(tmp_path):
         out = tool.forward("open calc")
     assert "open calc" in out
     assert "btn_1" in out
+
+
+def test_recall_exception_returns_notice():
+    tool = RecallTool()
+    with patch("agent_controller.agent.tools.settings") as st, \
+         patch("agent_controller.agent.tools.recent_n", side_effect=RuntimeError("boom")):
+        st.memory_enabled = True
+        st.memory_path = "ignored.json"
+        st.memory_recall_limit = 5
+        out = tool.forward("任何任务")
+    assert "暂无历史记忆" in out
