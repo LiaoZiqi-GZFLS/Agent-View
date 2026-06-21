@@ -37,10 +37,14 @@ def run_task(agent, task: str):
     finally:
         clear_current_recorder()
 
-    try:
-        traj = rec.to_trajectory(created_at=datetime.now().isoformat(timespec="seconds"))
-        MemoryStore(settings.memory_path).add(traj)
-    except Exception:  # noqa: BLE001 - recording must never break the task
-        logger.warning("Failed to persist trajectory for task %r", task, exc_info=True)
+    # Only persist a non-empty path. An empty trajectory is not a useful recall
+    # example, and persisting it would overwrite any prior good trajectory for
+    # the same task (MemoryStore.add replaces same-task entries).
+    if rec.steps:
+        try:
+            traj = rec.to_trajectory(created_at=datetime.now().isoformat(timespec="seconds"))
+            MemoryStore(settings.memory_path).add(traj)
+        except Exception:  # noqa: BLE001 - recording must never break the task
+            logger.warning("Failed to persist trajectory for task %r", task, exc_info=True)
 
     return result

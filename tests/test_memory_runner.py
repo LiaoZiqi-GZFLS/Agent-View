@@ -5,15 +5,22 @@ from agent_controller.memory.store import MemoryStore
 
 
 class _Agent:
-    def __init__(self, result=None, exc=None):
+    def __init__(self, result=None, exc=None, record_step=True):
         self.result = result
         self.exc = exc
+        self.record_step = record_step
         self.calls = 0
 
     def run(self, task):
         self.calls += 1
         if self.exc:
             raise self.exc
+        if self.record_step:
+            from agent_controller.memory.recorder import get_current_recorder
+            from agent_controller.memory.models import TrajectoryStep
+            rec = get_current_recorder()
+            if rec is not None:
+                rec.add_step(TrajectoryStep(tool="click", target="btn_1"))
         return self.result
 
 
@@ -76,5 +83,18 @@ def test_recorder_cleared_after_run(tmp_path):
             run_task(_Agent(result="ok"), "t")
         from agent_controller.memory.recorder import get_current_recorder
         assert get_current_recorder() is None
+    finally:
+        patch.stopall()
+
+
+def test_empty_trajectory_not_persisted(tmp_path):
+    st = _patch_settings(tmp_path)
+    try:
+        with patch("agent_controller.memory.runner.get_active_window",
+                   return_value=MagicMock(title="App")):
+            agent = _Agent(result="done", record_step=False)  # records nothing
+            out = run_task(agent, "noop task")
+        assert out == "done"
+        assert MemoryStore(st.memory_path).load() == []  # empty path not stored
     finally:
         patch.stopall()
