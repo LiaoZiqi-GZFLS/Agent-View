@@ -9,6 +9,11 @@ from unittest.mock import patch, MagicMock
 from PIL import Image
 from agent_controller.perception.detector import UIElement
 from agent_controller.representation.registry import MarkedElement
+from agent_controller.memory.recorder import (
+    TrajectoryRecorder,
+    set_current_recorder,
+    clear_current_recorder,
+)
 
 
 def test_screenshot_tool_name():
@@ -63,10 +68,6 @@ def test_click_no_report_when_verify_off():
     assert "screen" not in result  # 无验证子句
     assert "Clicked" in result
 
-from agent_controller.memory.recorder import (
-    TrajectoryRecorder, set_current_recorder, clear_current_recorder,
-)
-
 
 def test_click_records_step_with_outcome():
     tool = ClickTool()
@@ -97,6 +98,20 @@ def test_press_records_step_without_recorder_is_noop():
     with patch.object(tool, "executor"):
         result = tool.forward("enter")
     assert "Pressed" in result
+
+
+def test_launch_app_records_step_when_recorder_active():
+    tool = LaunchAppTool()
+    rec = TrajectoryRecorder(task="t", app="")
+    set_current_recorder(rec)
+    try:
+        with patch.object(tool, "executor"):
+            tool.forward("calc")
+    finally:
+        clear_current_recorder()
+    assert len(rec.steps) == 1
+    assert rec.steps[0].tool == "launch_app"
+    assert rec.steps[0].app_name == "calc"
 
 
 def test_type_records_step_with_outcome():
