@@ -43,3 +43,10 @@ def test_omniparser_defaults():
 def test_verify_actions_default_true():
     s = Settings()
     assert s.verify_actions is True
+
+
+def test_memory_defaults():
+    s = Settings()
+    assert s.memory_enabled is True
+    assert s.memory_path == "memory/trajectories.json"
+    assert s.memory_recall_limit == 5
