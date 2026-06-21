@@ -4,6 +4,7 @@ from agent_controller.agent.tools import (
     TypeTool,
     PressTool,
     LaunchAppTool,
+    RecallTool,
 )
 from unittest.mock import patch, MagicMock
 from PIL import Image
@@ -156,3 +157,43 @@ def test_click_does_not_record_step_when_action_raises():
     finally:
         clear_current_recorder()
     assert rec.steps == []
+
+
+def test_recall_tool_name():
+    assert RecallTool().name == "recall"
+
+
+def test_recall_disabled_returns_notice():
+    tool = RecallTool()
+    with patch("agent_controller.agent.tools.settings") as st:
+        st.memory_enabled = False
+        out = tool.forward("任何任务")
+    assert "未启用" in out
+
+
+def test_recall_empty_store_returns_notice(tmp_path):
+    tool = RecallTool()
+    with patch("agent_controller.agent.tools.settings") as st:
+        st.memory_enabled = True
+        st.memory_path = str(tmp_path / "empty.json")
+        st.memory_recall_limit = 5
+        out = tool.forward("任何任务")
+    assert "暂无历史记忆" in out
+
+
+def test_recall_returns_markup_for_stored(tmp_path):
+    from agent_controller.memory.models import Trajectory, TrajectoryStep
+    from agent_controller.memory.store import MemoryStore
+    p = str(tmp_path / "m.json")
+    MemoryStore(p).add(Trajectory(
+        task="open calc", app="Calculator",
+        steps=[TrajectoryStep(tool="click", target="btn_1", outcome="changed")],
+        created_at="2026-06-21T10:00:00"))
+    tool = RecallTool()
+    with patch("agent_controller.agent.tools.settings") as st:
+        st.memory_enabled = True
+        st.memory_path = p
+        st.memory_recall_limit = 5
+        out = tool.forward("open calc")
+    assert "open calc" in out
+    assert "btn_1" in out

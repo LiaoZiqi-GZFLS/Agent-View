@@ -5,6 +5,8 @@ from agent_controller.agent.verify import classify_change, describe_change
 from agent_controller.config import settings
 from agent_controller.memory.models import TrajectoryStep
 from agent_controller.memory.recorder import get_current_recorder
+from agent_controller.memory.store import MemoryStore
+from agent_controller.memory.recall import recent_n, render_markup
 from agent_controller.perception import _capture_screen, get_screen_representation
 
 # Shared executor instance: actions are stateless w.r.t. each other, and a
@@ -58,6 +60,31 @@ class ScreenshotTool(Tool):
         from agent_controller.perception import perceive_screen
 
         return perceive_screen()
+
+
+class RecallTool(Tool):
+    name = "recall"
+    description = "查询是否有相似历史任务的成功操作路径，返回历史轨迹供参考。开始新任务前可先调用。"
+    inputs = {
+        "task": {
+            "type": "string",
+            "description": "当前任务描述",
+        }
+    }
+    output_type = "string"
+
+    def forward(self, task: str) -> str:
+        if not settings.memory_enabled:
+            return "（记忆功能未启用）"
+        try:
+            trajs = recent_n(
+                MemoryStore(settings.memory_path), task, settings.memory_recall_limit
+            )
+        except Exception:  # noqa: BLE001 - recall is best-effort
+            return "（暂无历史记忆）"
+        if not trajs:
+            return "（暂无历史记忆）"
+        return render_markup(trajs)
 
 
 class ClickTool(Tool):
