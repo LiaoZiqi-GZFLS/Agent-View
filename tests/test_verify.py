@@ -1,5 +1,5 @@
 from PIL import Image
-from agent_controller.agent.verify import describe_change
+from agent_controller.agent.verify import classify_change, describe_change
 
 
 def _img(color):
@@ -21,9 +21,6 @@ def test_describe_change_handles_none_after():
     # 截图失败时 after 为 None → 返回“无法验证”，不抛错
     msg = describe_change(_img("white"), None)
     assert "could not verify" in msg
-
-
-from agent_controller.agent.verify import classify_change
 
 
 def test_classify_change_changed():
