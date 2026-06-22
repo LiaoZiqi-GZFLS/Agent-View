@@ -63,3 +63,30 @@ def test_memory_recall_strategy_env_override(monkeypatch):
     monkeypatch.setenv("MEMORY_RECALL_STRATEGY", "recent")
     s = Settings()
     assert s.memory_recall_strategy == "recent"
+
+
+def test_code_and_skill_defaults():
+    s = Settings()
+    assert s.code_sandbox_mode == "restricted"
+    assert s.code_working_dir == "."
+    assert s.code_exec_timeout == 30
+    assert s.skill_enabled is True
+    assert s.skill_paths == ""
+    assert s.skill_default_timeout == 600
+
+
+def test_code_and_skill_env_overrides(monkeypatch):
+    monkeypatch.setenv("CODE_SANDBOX_MODE", "unrestricted")
+    monkeypatch.setenv("CODE_WORKING_DIR", "/tmp/agent")
+    monkeypatch.setenv("CODE_EXEC_TIMEOUT", "60")
+    monkeypatch.setenv("SKILL_ENABLED", "false")
+    monkeypatch.setenv("SKILL_PATHS", "/tmp/skills")
+    monkeypatch.setenv("SKILL_DEFAULT_TIMEOUT", "300")
+    from agent_controller.config import Settings
+    s = Settings()
+    assert s.code_sandbox_mode == "unrestricted"
+    assert s.code_working_dir == "/tmp/agent"
+    assert s.code_exec_timeout == 60
+    assert s.skill_enabled is False
+    assert s.skill_paths == "/tmp/skills"
+    assert s.skill_default_timeout == 300

@@ -44,6 +44,16 @@ class Settings(BaseSettings):
     recovery_enabled: bool = True
     recovery_stuck_threshold: int = 2
 
+    # Code execution and file operations
+    code_sandbox_mode: Literal["restricted", "confirm_each", "unrestricted"] = "restricted"
+    code_working_dir: str = "."
+    code_exec_timeout: int = 30
+
+    # Skill system
+    skill_enabled: bool = True
+    skill_paths: str = ""
+    skill_default_timeout: int = 600
+
     # Logging
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
 
