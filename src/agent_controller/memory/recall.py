@@ -36,6 +36,7 @@ def similarity_n(store: MemoryStore, task: str, limit: int) -> List[Trajectory]:
         if score > 0.0:
             scored.append((score, traj))
     # Highest score first; ties broken by newest created_at first.
+    # created_at is ISO-8601, so lexicographic descending equals newest-first.
     scored.sort(key=lambda item: (item[0], item[1].created_at), reverse=True)
     return [traj for _score, traj in scored[:limit]]
 
@@ -71,6 +72,8 @@ def get_recall_strategy(name: Optional[str] = None) -> Callable[..., List[Trajec
     """Return the configured recall strategy function.
 
     Unknown names fall back to ``similarity_n`` with a warning.
+    This is intentional best-effort isolation: recall must never break the
+    main task, unlike ``get_detector`` / ``get_ocr_engine`` which fail fast.
     """
     if name is None:
         name = settings.memory_recall_strategy
