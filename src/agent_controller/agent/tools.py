@@ -7,7 +7,15 @@ from agent_controller.memory.models import TrajectoryStep
 from agent_controller.memory.recorder import get_current_recorder
 from agent_controller.memory.store import MemoryStore
 from agent_controller.memory.recall import recent_n, render_markup
-from agent_controller.perception import _capture_screen, get_screen_representation
+from agent_controller.recovery.models import Checkpoint
+from agent_controller.recovery.stack import get_current_stack
+from datetime import datetime
+
+from agent_controller.perception import (
+    _capture_screen,
+    get_screen_representation,
+    perceive_screen,
+)
 
 # Shared executor instance: actions are stateless w.r.t. each other, and a
 # single instance avoids re-configuring pyautogui in every tool.
@@ -85,6 +93,64 @@ class RecallTool(Tool):
         if not trajs:
             return "（暂无历史记忆）"
         return render_markup(trajs)
+
+
+class CheckpointTool(Tool):
+    name = "checkpoint"
+    description = "记录一个安全点：完成一个稳定阶段（如已打开目标应用/进入目标页面）后调用，卡住时可回到此处。"
+    inputs = {
+        "label": {
+            "type": "string",
+            "description": "安全点名称，如 '已打开计算器'",
+        }
+    }
+    output_type = "string"
+
+    def forward(self, label: str) -> str:
+        stack = get_current_stack()
+        if stack is None:
+            return "（恢复功能未启用或无活动会话，无法记录安全点）"
+        try:
+            markup = perceive_screen()
+        except Exception:  # noqa: BLE001 - checkpoint is best-effort
+            return f"无法记录安全点 '{label}'：截图失败"
+        stack.push(Checkpoint(
+            label=label,
+            markup=markup,
+            step_index=stack.actions_seen,
+            created_at=datetime.now().isoformat(timespec="seconds"),
+        ))
+        return f"已记录安全点 '{label}'（第 {len(stack.entries)} 个）"
+
+
+class RestoreTool(Tool):
+    name = "restore"
+    description = "回到安全点：返回该安全点当时的屏幕与当前屏幕对照，供你重新决策、重做该阶段。不会自动点击或输入。"
+    inputs = {
+        "label": {
+            "type": "string",
+            "description": "要回到的安全点名称；留空则取最近一个",
+            "nullable": True,
+        }
+    }
+    output_type = "string"
+
+    def forward(self, label: str = "") -> str:
+        stack = get_current_stack()
+        if stack is None or not stack.entries:
+            return "（暂无安全点可恢复）"
+        cp = stack.peek() if not label else stack.find(label)
+        if cp is None:
+            return f"（未找到安全点 '{label}'）"
+        try:
+            current = perceive_screen()
+        except Exception:  # noqa: BLE001 - restore is best-effort
+            current = "（当前截图失败）"
+        return (
+            f"# 安全点 '{cp.label}'（打点时屏幕）\n{cp.markup}\n\n"
+            f"# 当前屏幕\n{current}\n\n"
+            "请对比两者，重新决策如何完成该阶段并继续操作。"
+        )
 
 
 class ClickTool(Tool):
