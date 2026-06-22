@@ -3,7 +3,7 @@
 > **主题**：Action Memory 动作记忆层
 > **日期**：2026-06-21
 > **版本**：v1.0
-> **状态**：v1 已实现；v2 语义召回见 `2026-06-22-action-memory-v2-semantic-recall-design.md`
+> **状态**：v1 已实现；v2 语义召回见 [./2026-06-22-action-memory-v2-semantic-recall-design.md](./2026-06-22-action-memory-v2-semantic-recall-design.md)
 
 ---
 
@@ -221,7 +221,7 @@ v1 给最简实现，但每个易变维度都留了替换缝，调用方不变�
 
 | 维度 | v1 实现 | 未来替换方式 |
 |------|---------|--------------|
-| **召回策略** | `memory/recall.py` 的 `recent_n(store, task, limit)` | 新增 `similarity_n` / `embedding_n` / `llm_menu` 函数，`recall` 工具按配置选策略（参照 `get_detector`/`get_ocr_engine` 的可插拔后端模式）。数据模型不变。v2 已引入 `similarity_n`（bigram-Jaccard）作为零依赖默认策略，选择器预留了 embedding 替换缝。 |
+| **召回策略** | `memory/recall.py` 的 `recent_n(store, task, limit)` | 新增 `similarity_n` / `embedding_n` / `llm_menu` 函数，`recall` 工具按配置选策略（参照 `get_detector`/`get_ocr_engine` 的可插拔后端模式）。数据模型不变。v2 已引入 `similarity_n`（bigram-Jaccard）作为零依赖默认策略，策略选择器 `get_recall_strategy` 预留了 embedding 替换缝。 |
 | **存储后端** | `MemoryStore` 封装 JSON 文件 I/O | 抽 `BaseMemoryStore` 接口，加 `SQLiteMemoryStore` / 向量库实现；`runner`/`recall` 只依赖接口。 |
 | **重放** | 不做（数据已就绪：`coords`+`outcome`+`target`） | 新增 `memory/replay.py`：逐步重解析 `target`→执行→用动作验证层确认→失败交回 LLM。数据无需迁移。 |
 | **隐私脱敏** | 仅可关闭 | 在 `_record_step` 或 `Trajectory` 序列化处插入 redactor 钩子。 |
