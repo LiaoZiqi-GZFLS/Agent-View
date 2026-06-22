@@ -16,6 +16,8 @@ _current_stack: ContextVar[Optional["CheckpointStack"]] = ContextVar(
 
 
 class CheckpointStack:
+    """In-memory stack of checkpoints with stuck-detection counters."""
+
     def __init__(self, stuck_threshold: int = 2):
         self.entries: List[Checkpoint] = []
         self.actions_seen: int = 0
