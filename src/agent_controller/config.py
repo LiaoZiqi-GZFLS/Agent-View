@@ -39,6 +39,10 @@ class Settings(BaseSettings):
     memory_path: str = "memory/trajectories.json"
     memory_recall_limit: int = 5
 
+    # Error recovery Level 4 (checkpoint & restore)
+    recovery_enabled: bool = True
+    recovery_stuck_threshold: int = 2
+
     # Logging
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
 

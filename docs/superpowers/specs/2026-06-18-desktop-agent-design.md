@@ -365,7 +365,7 @@ class LaunchAppTool(Tool):
 | Level 1 | 重试同一动作（最多 3 次，指数退避） | ✅ |
 | Level 2 | 用同一元素的不同引用方式（ID → 文本 → 坐标） | ✅ |
 | Level 3 | 重新截图，让 LLM 基于最新状态重新决策 | ✅ |
-| Level 4 | 回退到上一个 checkpoint | ⏳ 第二阶段 |
+| Level 4 | 回到最近安全点重新决策并重做该阶段（顾问式，不撤销副作用） | ✅ |
 | Level 5 | 终止任务并返回错误信息 | ✅ |
 
 ### 6.3 关键设计点
@@ -415,7 +415,7 @@ class LaunchAppTool(Tool):
 ### 8.2 第二阶段加入
 
 - [x] Action Memory 记忆层 v1（2026-06-21）：成功任务自动记录轨迹，`recall` 工具顾问式召回供 LLM 参考；数据模型重放就绪（`coords`/`outcome`），重放留作下期。由 `MEMORY_ENABLED` 控制。
-- [ ] checkpoint 与状态恢复
+- [x] checkpoint 与状态恢复 v1（2026-06-22）：安全点+重做阶段语义，checkpoint/restore 工具 + 连续卡住自动建议；仅会话内存，由 RECOVERY_ENABLED 控制。
 - [ ] 更复杂的跨应用工作流（知乎/WPS/微信）
 - [ ] 自训练 YOLO（如需要）
 

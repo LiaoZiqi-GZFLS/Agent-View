@@ -50,3 +50,9 @@ def test_memory_defaults():
     assert s.memory_enabled is True
     assert s.memory_path == "memory/trajectories.json"
     assert s.memory_recall_limit == 5
+
+
+def test_recovery_defaults():
+    s = Settings()
+    assert s.recovery_enabled is True
+    assert s.recovery_stuck_threshold == 2

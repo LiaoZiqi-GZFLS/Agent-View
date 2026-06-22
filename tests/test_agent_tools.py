@@ -1,3 +1,4 @@
+from agent_controller.recovery.models import Checkpoint
 from agent_controller.agent.tools import (
     ScreenshotTool,
     ClickTool,
@@ -5,6 +6,8 @@ from agent_controller.agent.tools import (
     PressTool,
     LaunchAppTool,
     RecallTool,
+    CheckpointTool,
+    RestoreTool,
 )
 from unittest.mock import patch, MagicMock
 from PIL import Image
@@ -14,6 +17,9 @@ from agent_controller.memory.recorder import (
     TrajectoryRecorder,
     set_current_recorder,
     clear_current_recorder,
+)
+from agent_controller.recovery.stack import (
+    CheckpointStack, set_current_stack, get_current_stack, clear_current_stack,
 )
 
 
@@ -94,7 +100,7 @@ def test_click_records_step_with_outcome():
 
 
 def test_press_records_step_without_recorder_is_noop():
-    # No recorder set → forward must not raise and must not record anywhere.
+    # No recorder set -> forward must not raise and must not record anywhere.
     tool = PressTool()
     with patch.object(tool, "executor"):
         result = tool.forward("enter")
@@ -208,3 +214,129 @@ def test_recall_exception_returns_notice():
         st.memory_recall_limit = 5
         out = tool.forward("任何任务")
     assert "暂无历史记忆" in out
+
+
+def test_checkpoint_and_restore_tool_names():
+    assert CheckpointTool().name == "checkpoint"
+    assert RestoreTool().name == "restore"
+
+
+def test_checkpoint_pushes_when_stack_active():
+    set_current_stack(CheckpointStack())
+    try:
+        with patch("agent_controller.agent.tools.perceive_screen",
+                   return_value="[btn_1] button"):
+            out = CheckpointTool().forward("阶段A")
+        stack = get_current_stack()
+        assert len(stack.entries) == 1
+        assert stack.entries[0].label == "阶段A"
+        assert stack.entries[0].markup == "[btn_1] button"
+        assert "阶段A" in out
+    finally:
+        clear_current_stack()
+
+
+def test_checkpoint_no_stack_is_notice():
+    out = CheckpointTool().forward("阶段A")  # no stack set
+    assert "未启用" in out or "无活动会话" in out
+
+
+def test_restore_empty_stack_returns_notice():
+    set_current_stack(CheckpointStack())
+    try:
+        out = RestoreTool().forward("")
+    finally:
+        clear_current_stack()
+    assert "暂无安全点" in out
+
+
+def test_restore_returns_compare_text_for_latest():
+    stack = CheckpointStack()
+    set_current_stack(stack)
+    try:
+        with patch("agent_controller.agent.tools.perceive_screen",
+                   return_value="OLD-MARKUP"):
+            CheckpointTool().forward("阶段A")
+        with patch("agent_controller.agent.tools.perceive_screen",
+                   return_value="NEW-MARKUP"):
+            out = RestoreTool().forward("")
+    finally:
+        clear_current_stack()
+    assert "阶段A" in out
+    assert "OLD-MARKUP" in out
+    assert "NEW-MARKUP" in out
+
+
+def test_restore_unknown_label_returns_notice():
+    stack = CheckpointStack()
+    set_current_stack(stack)
+    try:
+        with patch("agent_controller.agent.tools.perceive_screen",
+                   return_value="m"):
+            CheckpointTool().forward("阶段A")
+            out = RestoreTool().forward("不存在")
+    finally:
+        clear_current_stack()
+    assert "未找到安全点" in out
+
+
+def test_checkpoint_screenshot_failure_returns_notice_and_no_push():
+    stack = CheckpointStack()
+    set_current_stack(stack)
+    try:
+        with patch("agent_controller.agent.tools.perceive_screen",
+                   side_effect=RuntimeError("boom")):
+            out = CheckpointTool().forward("阶段A")
+    finally:
+        clear_current_stack()
+    assert "截图失败" in out
+    assert stack.entries == []
+
+
+def test_restore_current_screenshot_failure_degrades():
+    stack = CheckpointStack()
+    set_current_stack(stack)
+    try:
+        with patch("agent_controller.agent.tools.perceive_screen",
+                   return_value="OLD-MARKUP"):
+            CheckpointTool().forward("阶段A")
+        with patch("agent_controller.agent.tools.perceive_screen",
+                   side_effect=RuntimeError("boom")):
+            out = RestoreTool().forward("")
+    finally:
+        clear_current_stack()
+    assert "OLD-MARKUP" in out
+    assert "当前截图失败" in out
+
+
+def test_click_appends_stuck_suggestion_at_threshold():
+    stack = CheckpointStack(stuck_threshold=1)  # first unchanged trips it
+    stack.push(Checkpoint(label="阶段A", markup="m", step_index=0,
+                          created_at="2026-06-22T10:00:00"))
+    set_current_stack(stack)
+    tool = ClickTool()
+    try:
+        with patch.object(tool, "executor"), \
+             patch("agent_controller.agent.tools.get_screen_representation", _fake_rep), \
+             patch("agent_controller.agent.tools._capture_screen",
+                   side_effect=[Image.new("RGB", (40, 40), "white"),
+                                Image.new("RGB", (40, 40), "white")]), \
+             patch("agent_controller.agent.tools.settings") as st:
+            st.verify_actions = True   # unchanged (white==white) -> outcome "unchanged"
+            result = tool.forward("btn_1")
+    finally:
+        clear_current_stack()
+    assert "restore('阶段A')" in result
+
+
+def test_click_no_suggestion_without_stack():
+    tool = ClickTool()
+    with patch.object(tool, "executor"), \
+         patch("agent_controller.agent.tools.get_screen_representation", _fake_rep), \
+         patch("agent_controller.agent.tools._capture_screen",
+               side_effect=[Image.new("RGB", (40, 40), "white"),
+                            Image.new("RGB", (40, 40), "white")]), \
+         patch("agent_controller.agent.tools.settings") as st:
+        st.verify_actions = True
+        result = tool.forward("btn_1")  # no stack -> _note_recovery no-ops
+    assert "restore" not in result

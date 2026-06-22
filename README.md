@@ -74,6 +74,8 @@ python -m agent_controller.cli "打开计算器，计算 1 + 1"
 | `MEMORY_ENABLED` | `true` | 记录成功任务路径，相似任务时供 LLM 参考 |
 | `MEMORY_PATH` | `memory/trajectories.json` | 记忆库 JSON 路径 |
 | `MEMORY_RECALL_LIMIT` | `5` | recall 一次返回的历史轨迹条数上限 |
+| `RECOVERY_ENABLED` | `true` | 卡住时回到安全点重新决策（错误恢复 Level 4） |
+| `RECOVERY_STUCK_THRESHOLD` | `2` | 连续多少次屏幕无变化判定为卡住并提示 restore |
 
 ## 测试
 
@@ -150,5 +152,5 @@ HF_HUB_OFFLINE=1 .venv/Scripts/python -m agent_controller.cli "你的任务"
 - [x] OmniParser 真实推理映射
 - [x] 操作前后截图对比接入工具层（动作后向 LLM 报告是否生效，只报告不自动重试）
 - [x] 动作记忆层 v1（记录成功路径 + recall 工具顾问式召回；重放就绪，待下期）
-- [ ] checkpoint 与状态恢复（错误恢复 Level 4）
+- [x] checkpoint 与状态恢复 v1（错误恢复 Level 4：安全点+重做阶段，顾问式）
 - [ ] 跨平台执行层（macOS / Linux）
