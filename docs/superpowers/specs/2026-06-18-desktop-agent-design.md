@@ -414,7 +414,7 @@ class LaunchAppTool(Tool):
 
 ### 8.2 第二阶段加入
 
-- [ ] Action Memory 记忆层
+- [x] Action Memory 记忆层 v1（2026-06-21）：成功任务自动记录轨迹，`recall` 工具顾问式召回供 LLM 参考；数据模型重放就绪（`coords`/`outcome`），重放留作下期。由 `MEMORY_ENABLED` 控制。
 - [ ] checkpoint 与状态恢复
 - [ ] 更复杂的跨应用工作流（知乎/WPS/微信）
 - [ ] 自训练 YOLO（如需要）

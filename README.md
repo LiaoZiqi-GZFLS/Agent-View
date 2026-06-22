@@ -71,6 +71,9 @@ python -m agent_controller.cli "打开计算器，计算 1 + 1"
 | `OCR_BACKEND` | `easyocr` | `easyocr` 或 `paddleocr` |
 | `DETECTOR_BACKEND` | `opencv` | `opencv` / `omniparser` / `mock` |
 | `VERIFY_ACTIONS` | `true` | 动作后截图对比，向 LLM 报告是否生效 |
+| `MEMORY_ENABLED` | `true` | 记录成功任务路径，相似任务时供 LLM 参考 |
+| `MEMORY_PATH` | `memory/trajectories.json` | 记忆库 JSON 路径 |
+| `MEMORY_RECALL_LIMIT` | `5` | recall 一次返回的历史轨迹条数上限 |
 
 ## 测试
 
@@ -144,8 +147,8 @@ HF_HUB_OFFLINE=1 .venv/Scripts/python -m agent_controller.cli "你的任务"
 - [x] 接入真实 UI 元素检测模型（OpenCV 启发式已落地；OmniParser 骨架就绪，待接入推理）
 - [x] DPI / 缩放坐标换算
 - [x] 感知去重与确定性元素 ID
-- [ ] OmniParser 真实推理映射
+- [x] OmniParser 真实推理映射
 - [x] 操作前后截图对比接入工具层（动作后向 LLM 报告是否生效，只报告不自动重试）
-- [ ] 动作记忆层（记录成功路径，相似任务复用）
+- [x] 动作记忆层 v1（记录成功路径 + recall 工具顾问式召回；重放就绪，待下期）
 - [ ] checkpoint 与状态恢复（错误恢复 Level 4）
 - [ ] 跨平台执行层（macOS / Linux）
