@@ -109,6 +109,8 @@ def test_similarity_n_respects_limit(tmp_path):
     got = similarity_n(store, "aaa", limit=2)
     assert len(got) == 2
 
+
+def test_get_recall_strategy_returns_recent():
     assert get_recall_strategy("recent") is recent_n
 
 
