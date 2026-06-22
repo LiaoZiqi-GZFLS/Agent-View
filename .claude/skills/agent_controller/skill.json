@@ -1,0 +1,16 @@
+{
+  "name": "agent_controller",
+  "description": "Run a desktop automation or coding task through the Agent-Controller SDK.",
+  "parameters": {
+    "task": {
+      "type": "string",
+      "description": "Natural language task description"
+    },
+    "mode": {
+      "type": "string",
+      "enum": ["desktop", "code"],
+      "default": "desktop",
+      "description": "Whether to run in desktop automation mode or code-focused mode"
+    }
+  }
+}
