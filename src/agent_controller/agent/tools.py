@@ -1,3 +1,4 @@
+from datetime import datetime
 from smolagents import Tool
 
 from agent_controller.action.executor import ActionExecutor
@@ -9,7 +10,6 @@ from agent_controller.memory.store import MemoryStore
 from agent_controller.memory.recall import recent_n, render_markup
 from agent_controller.recovery.models import Checkpoint
 from agent_controller.recovery.stack import get_current_stack
-from datetime import datetime
 
 from agent_controller.perception import (
     _capture_screen,

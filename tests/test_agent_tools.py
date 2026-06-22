@@ -277,3 +277,32 @@ def test_restore_unknown_label_returns_notice():
     finally:
         clear_current_stack()
     assert "未找到安全点" in out
+
+
+def test_checkpoint_screenshot_failure_returns_notice_and_no_push():
+    stack = CheckpointStack()
+    set_current_stack(stack)
+    try:
+        with patch("agent_controller.agent.tools.perceive_screen",
+                   side_effect=RuntimeError("boom")):
+            out = CheckpointTool().forward("阶段A")
+    finally:
+        clear_current_stack()
+    assert "截图失败" in out
+    assert stack.entries == []
+
+
+def test_restore_current_screenshot_failure_degrades():
+    stack = CheckpointStack()
+    set_current_stack(stack)
+    try:
+        with patch("agent_controller.agent.tools.perceive_screen",
+                   return_value="OLD-MARKUP"):
+            CheckpointTool().forward("阶段A")
+        with patch("agent_controller.agent.tools.perceive_screen",
+                   side_effect=RuntimeError("boom")):
+            out = RestoreTool().forward("")
+    finally:
+        clear_current_stack()
+    assert "OLD-MARKUP" in out
+    assert "当前截图失败" in out
