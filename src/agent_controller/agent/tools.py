@@ -1,4 +1,5 @@
 from datetime import datetime
+import json
 from smolagents import Tool
 
 from agent_controller.action.executor import ActionExecutor
@@ -16,6 +17,11 @@ from agent_controller.perception import (
     get_screen_representation,
     perceive_screen,
 )
+
+from agent_controller.code.sandbox import CodeSandbox
+from agent_controller.code.files import CodeFiles
+from agent_controller.code.tests import CodeTests
+from agent_controller.skills.registry import SkillRegistry
 
 # Shared executor instance: actions are stateless w.r.t. each other, and a
 # single instance avoids re-configuring pyautogui in every tool.
@@ -73,6 +79,163 @@ def _note_recovery(outcome: str) -> str:
     except Exception:  # noqa: BLE001 - detection must never fail the action
         return ""
     return ("; " + suggestion) if suggestion else ""
+
+
+class CodeTool(Tool):
+    name = "code"
+    description = "执行 Python 代码并返回输出。"
+    inputs = {
+        "code": {
+            "type": "string",
+            "description": "要执行的 Python 代码",
+        }
+    }
+    output_type = "string"
+
+    def forward(self, code: str) -> str:
+        result = CodeSandbox().exec_python(code)
+        msg = f"Code execution: success={result['success']}, exit_code={result['exit_code']}, duration_ms={result['duration_ms']}\nstdout:\n{result['stdout']}\nstderr:\n{result['stderr']}"
+        _record_step(TrajectoryStep(tool="code", code=code))
+        return msg
+
+
+class ShellTool(Tool):
+    name = "shell"
+    description = "执行 shell 命令并返回输出。"
+    inputs = {
+        "command": {
+            "type": "string",
+            "description": "要执行的 shell 命令",
+        }
+    }
+    output_type = "string"
+
+    def forward(self, command: str) -> str:
+        result = CodeSandbox().exec_shell(command)
+        msg = f"Shell execution: success={result['success']}, exit_code={result['exit_code']}, duration_ms={result['duration_ms']}\nstdout:\n{result['stdout']}\nstderr:\n{result['stderr']}"
+        _record_step(TrajectoryStep(tool="shell", command=command))
+        return msg
+
+
+class ReadFileTool(Tool):
+    name = "read_file"
+    description = "读取指定文件内容，支持偏移和行数限制。"
+    inputs = {
+        "path": {
+            "type": "string",
+            "description": "文件路径（相对于工作目录）",
+        },
+        "offset": {
+            "type": "integer",
+            "description": "起始行偏移（从 0 开始）",
+            "default": 0,
+            "nullable": True,
+        },
+        "limit": {
+            "type": "integer",
+            "description": "最多读取行数",
+            "default": 200,
+            "nullable": True,
+        },
+    }
+    output_type = "string"
+
+    def forward(self, path: str, offset: int = 0, limit: int = 200) -> str:
+        content = CodeFiles().read_file(path, offset, limit)
+        _record_step(TrajectoryStep(tool="read_file", path=path))
+        return content
+
+
+class WriteFileTool(Tool):
+    name = "write_file"
+    description = "写入内容到指定文件，支持覆盖或追加模式。"
+    inputs = {
+        "path": {
+            "type": "string",
+            "description": "文件路径（相对于工作目录）",
+        },
+        "content": {
+            "type": "string",
+            "description": "要写入的内容",
+        },
+        "mode": {
+            "type": "string",
+            "description": "写入模式：overwrite 或 append",
+            "default": "overwrite",
+            "nullable": True,
+        },
+    }
+    output_type = "string"
+
+    def forward(self, path: str, content: str, mode: str = "overwrite") -> str:
+        result = CodeFiles().write_file(path, content, mode)
+        _record_step(TrajectoryStep(tool="write_file", path=path))
+        return result
+
+
+class RunTestsTool(Tool):
+    name = "run_tests"
+    description = "运行 pytest 测试并返回结果摘要。"
+    inputs = {
+        "target": {
+            "type": "string",
+            "description": "测试目标路径或文件",
+            "default": "",
+            "nullable": True,
+        },
+        "marker": {
+            "type": "string",
+            "description": "pytest marker 过滤条件",
+            "default": "",
+            "nullable": True,
+        },
+    }
+    output_type = "string"
+
+    def forward(self, target: str = "", marker: str = "") -> str:
+        result = CodeTests().run_tests(target, marker)
+        lines = [f"Test result: success={result['success']}", f"Summary: {result['summary']}"]
+        if result["failures"]:
+            lines.append("Failures:")
+            for f in result["failures"]:
+                lines.append(f"  - {f['file']}::{f['test']} - {f['message']}")
+        lines.append(f"stdout:\n{result['stdout']}")
+        if result["stderr"]:
+            lines.append(f"stderr:\n{result['stderr']}")
+        msg = "\n".join(lines)
+        _record_step(TrajectoryStep(tool="run_tests", target=target))
+        return msg
+
+
+class SkillTool(Tool):
+    name = "skill"
+    description = "调用已注册的技能。"
+    inputs = {
+        "name": {
+            "type": "string",
+            "description": "技能名称",
+        },
+        "args": {
+            "type": "object",
+            "description": "技能参数（JSON 对象）",
+            "default": {},
+            "nullable": True,
+        },
+    }
+    output_type = "string"
+
+    def __init__(self):
+        super().__init__()
+        paths = [p.strip() for p in settings.skill_paths.split(",") if p.strip()]
+        self._registry = SkillRegistry(extra_paths=paths)
+
+    def forward(self, name: str, args: dict = None) -> str:
+        if not settings.skill_enabled:
+            return "（技能功能未启用）"
+        result = self._registry.invoke(name, args or {})
+        msg = result.output if result.success else f"Error: {result.output}"
+        _record_step(TrajectoryStep(tool="skill", name=name))
+        return msg
 
 
 class ScreenshotTool(Tool):

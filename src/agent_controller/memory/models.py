@@ -17,6 +17,11 @@ class TrajectoryStep:
     app_name: Optional[str] = None              # for "launch_app"
     coords: Optional[Tuple[int, int]] = None    # resolved physical click point (replay hint)
     outcome: str = "unverified"                 # "changed" | "unchanged" | "unverified"
+    # code / file / skill extensions
+    code: Optional[str] = None                  # for "code"
+    command: Optional[str] = None               # for "shell"
+    path: Optional[str] = None                  # for "read_file" / "write_file"
+    name: Optional[str] = None                  # for "skill"
 
     def to_dict(self) -> dict:
         return {
@@ -27,6 +32,10 @@ class TrajectoryStep:
             "app_name": self.app_name,
             "coords": list(self.coords) if self.coords is not None else None,
             "outcome": self.outcome,
+            "code": self.code,
+            "command": self.command,
+            "path": self.path,
+            "name": self.name,
         }
 
     @classmethod
@@ -40,6 +49,10 @@ class TrajectoryStep:
             app_name=d.get("app_name"),
             coords=tuple(coords) if coords is not None else None,
             outcome=d.get("outcome", "unverified"),
+            code=d.get("code"),
+            command=d.get("command"),
+            path=d.get("path"),
+            name=d.get("name"),
         )
 
 
