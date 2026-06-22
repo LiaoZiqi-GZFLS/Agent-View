@@ -13,8 +13,8 @@ def _bigrams(text: str) -> set:
 def task_similarity(a: str, b: str) -> float:
     """Jaccard similarity between the character bigram sets of ``a`` and ``b``.
 
-    Returns ``0.0`` when either input is not a string or cannot form any bigram
-    (empty or single character).
+    Returns ``0.0`` when either input is ``None``, not a string, or cannot form
+    any bigram (empty or single character).
     """
     if not isinstance(a, str) or not isinstance(b, str):
         return 0.0

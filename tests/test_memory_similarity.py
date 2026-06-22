@@ -23,6 +23,17 @@ def test_single_character_returns_zero():
     assert task_similarity("打开计算器", "a") == 0.0
 
 
+def test_none_input_returns_zero():
+    assert task_similarity(None, "打开计算器") == 0.0
+    assert task_similarity("打开计算器", None) == 0.0
+
+
+def test_non_string_input_returns_zero():
+    assert task_similarity(123, "打开计算器") == 0.0
+    assert task_similarity("打开计算器", ["打开"]) == 0.0
+
+
 def test_one_character_difference_still_high():
+    # Actual bigram-Jaccard for this pair is ~0.636, so 0.6 is a safe threshold.
     score = task_similarity("打开计算器，计算1加1", "打开计算器，计算2加1")
     assert score > 0.6
