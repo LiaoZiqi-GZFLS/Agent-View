@@ -141,5 +141,31 @@ def test_both_disabled_bypasses(tmp_path):
         assert agent.calls == 1
         from agent_controller.recovery.stack import get_current_stack
         assert get_current_stack() is None
+        from agent_controller.memory.recorder import get_current_recorder
+        assert get_current_recorder() is None
+    finally:
+        patch.stopall()
+
+
+def test_both_enabled_sets_stack_and_persists(tmp_path):
+    st = _patch_settings(tmp_path, enabled=True, recovery=True)
+    seen = {}
+    try:
+        with patch("agent_controller.memory.runner.get_active_window",
+                   return_value=MagicMock(title="App")):
+            class _A:
+                def run(self, task):
+                    from agent_controller.recovery.stack import get_current_stack
+                    from agent_controller.memory.recorder import get_current_recorder
+                    from agent_controller.memory.models import TrajectoryStep
+                    seen["stack"] = get_current_stack()
+                    get_current_recorder().add_step(TrajectoryStep(tool="click", target="btn_1"))
+                    return "done"
+            out = run_task(_A(), "do it")
+        assert out == "done"
+        assert seen["stack"] is not None              # recovery stack was set
+        loaded = MemoryStore(st.memory_path).load()    # memory still persisted
+        assert len(loaded) == 1
+        assert loaded[0].task == "do it"
     finally:
         patch.stopall()
