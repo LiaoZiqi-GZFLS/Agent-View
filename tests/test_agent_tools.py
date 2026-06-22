@@ -1,3 +1,4 @@
+from agent_controller.recovery.models import Checkpoint
 from agent_controller.agent.tools import (
     ScreenshotTool,
     ClickTool,
@@ -99,7 +100,7 @@ def test_click_records_step_with_outcome():
 
 
 def test_press_records_step_without_recorder_is_noop():
-    # No recorder set → forward must not raise and must not record anywhere.
+    # No recorder set -> forward must not raise and must not record anywhere.
     tool = PressTool()
     with patch.object(tool, "executor"):
         result = tool.forward("enter")
@@ -306,3 +307,36 @@ def test_restore_current_screenshot_failure_degrades():
         clear_current_stack()
     assert "OLD-MARKUP" in out
     assert "当前截图失败" in out
+
+
+def test_click_appends_stuck_suggestion_at_threshold():
+    stack = CheckpointStack(stuck_threshold=1)  # first unchanged trips it
+    stack.push(Checkpoint(label="阶段A", markup="m", step_index=0,
+                          created_at="2026-06-22T10:00:00"))
+    set_current_stack(stack)
+    tool = ClickTool()
+    try:
+        with patch.object(tool, "executor"), \
+             patch("agent_controller.agent.tools.get_screen_representation", _fake_rep), \
+             patch("agent_controller.agent.tools._capture_screen",
+                   side_effect=[Image.new("RGB", (40, 40), "white"),
+                                Image.new("RGB", (40, 40), "white")]), \
+             patch("agent_controller.agent.tools.settings") as st:
+            st.verify_actions = True   # unchanged (white==white) -> outcome "unchanged"
+            result = tool.forward("btn_1")
+    finally:
+        clear_current_stack()
+    assert "restore('阶段A')" in result
+
+
+def test_click_no_suggestion_without_stack():
+    tool = ClickTool()
+    with patch.object(tool, "executor"), \
+         patch("agent_controller.agent.tools.get_screen_representation", _fake_rep), \
+         patch("agent_controller.agent.tools._capture_screen",
+               side_effect=[Image.new("RGB", (40, 40), "white"),
+                            Image.new("RGB", (40, 40), "white")]), \
+         patch("agent_controller.agent.tools.settings") as st:
+        st.verify_actions = True
+        result = tool.forward("btn_1")  # no stack -> _note_recovery no-ops
+    assert "restore" not in result

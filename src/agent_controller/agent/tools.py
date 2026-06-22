@@ -58,6 +58,23 @@ def _record_step(step: TrajectoryStep) -> None:
         pass
 
 
+def _note_recovery(outcome: str) -> str:
+    """Feed an action outcome to the current checkpoint stack for stuck-detection.
+
+    Best-effort: no stack (recovery off / outside run_task / tests) is a no-op
+    returning "", and a stack error must never break the action that just ran.
+    Returns a "; <suggestion>" clause to append, or "" when nothing to add.
+    """
+    stack = get_current_stack()
+    if stack is None:
+        return ""
+    try:
+        suggestion = stack.note_outcome(outcome)
+    except Exception:  # noqa: BLE001 - detection must never fail the action
+        return ""
+    return ("; " + suggestion) if suggestion else ""
+
+
 class ScreenshotTool(Tool):
     name = "screenshot"
     description = "截取当前屏幕并返回带 ID 的文本化元素列表。"
@@ -186,6 +203,7 @@ class ClickTool(Tool):
             msg += "; " + describe_change(before, after)
             outcome = classify_change(before, after)
         _record_step(TrajectoryStep(tool="click", target=target, coords=(cx, cy), outcome=outcome))
+        msg += _note_recovery(outcome)
         return msg
 
 
@@ -227,6 +245,7 @@ class TypeTool(Tool):
             msg += "; " + describe_change(before, after)
             outcome = classify_change(before, after)
         _record_step(TrajectoryStep(tool="type", target=target, text=text, coords=(cx, cy), outcome=outcome))
+        msg += _note_recovery(outcome)
         return msg
 
 
