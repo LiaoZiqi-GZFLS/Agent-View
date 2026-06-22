@@ -21,6 +21,9 @@ env/
 # Model weights (large; download/host separately — see README)
 weights/
 
+# Action memory (runtime data)
+/memory/
+
 # Packaged weight archives for release upload
 dist/
 

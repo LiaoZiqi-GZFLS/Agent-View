@@ -34,6 +34,11 @@ class Settings(BaseSettings):
     # Action verification (post-action screenshot diff)
     verify_actions: bool = True
 
+    # Action memory (record successful trajectories, recall on similar tasks)
+    memory_enabled: bool = True
+    memory_path: str = "memory/trajectories.json"
+    memory_recall_limit: int = 5
+
     # Logging
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
 

@@ -4,11 +4,17 @@ from agent_controller.agent.tools import (
     TypeTool,
     PressTool,
     LaunchAppTool,
+    RecallTool,
 )
 from unittest.mock import patch, MagicMock
 from PIL import Image
 from agent_controller.perception.detector import UIElement
 from agent_controller.representation.registry import MarkedElement
+from agent_controller.memory.recorder import (
+    TrajectoryRecorder,
+    set_current_recorder,
+    clear_current_recorder,
+)
 
 
 def test_screenshot_tool_name():
@@ -62,3 +68,143 @@ def test_click_no_report_when_verify_off():
         result = tool.forward("btn_1")
     assert "screen" not in result  # 无验证子句
     assert "Clicked" in result
+
+
+def test_click_records_step_with_outcome():
+    tool = ClickTool()
+    rec = TrajectoryRecorder(task="t", app="")
+    set_current_recorder(rec)
+    try:
+        with patch.object(tool, "executor"), \
+             patch("agent_controller.agent.tools.get_screen_representation", _fake_rep), \
+             patch("agent_controller.agent.tools._capture_screen",
+                   side_effect=[Image.new("RGB", (40, 40), "white"),
+                                Image.new("RGB", (40, 40), "black")]), \
+             patch("agent_controller.agent.tools.settings") as st:
+            st.verify_actions = True
+            tool.forward("btn_1")
+    finally:
+        clear_current_recorder()
+    assert len(rec.steps) == 1
+    step = rec.steps[0]
+    assert step.tool == "click"
+    assert step.target == "btn_1"
+    assert step.coords == (20, 20)        # bbox (10,10,20,20) center
+    assert step.outcome == "changed"
+
+
+def test_press_records_step_without_recorder_is_noop():
+    # No recorder set → forward must not raise and must not record anywhere.
+    tool = PressTool()
+    with patch.object(tool, "executor"):
+        result = tool.forward("enter")
+    assert "Pressed" in result
+
+
+def test_launch_app_records_step_when_recorder_active():
+    tool = LaunchAppTool()
+    rec = TrajectoryRecorder(task="t", app="")
+    set_current_recorder(rec)
+    try:
+        with patch.object(tool, "executor"):
+            tool.forward("calc")
+    finally:
+        clear_current_recorder()
+    assert len(rec.steps) == 1
+    assert rec.steps[0].tool == "launch_app"
+    assert rec.steps[0].app_name == "calc"
+
+
+def test_type_records_step_with_outcome():
+    tool = TypeTool()
+    rec = TrajectoryRecorder(task="t", app="")
+    set_current_recorder(rec)
+    try:
+        with patch.object(tool, "executor"), \
+             patch("agent_controller.agent.tools.get_screen_representation", _fake_rep), \
+             patch("agent_controller.agent.tools._capture_screen",
+                   side_effect=[Image.new("RGB", (40, 40), "white"),
+                                Image.new("RGB", (40, 40), "black")]), \
+             patch("agent_controller.agent.tools.settings") as st:
+            st.verify_actions = True
+            tool.forward("input_1", "hello")
+    finally:
+        clear_current_recorder()
+    assert len(rec.steps) == 1
+    step = rec.steps[0]
+    assert step.tool == "type"
+    assert step.target == "input_1"
+    assert step.text == "hello"
+    assert step.coords == (20, 20)
+    assert step.outcome == "changed"
+
+
+def test_click_does_not_record_step_when_action_raises():
+    # If the action itself raises, the step is recorded AFTER the action,
+    # so nothing should be recorded and the exception propagates.
+    import pytest
+    tool = ClickTool()
+    rec = TrajectoryRecorder(task="t", app="")
+    set_current_recorder(rec)
+    try:
+        with patch.object(tool, "executor") as ex, \
+             patch("agent_controller.agent.tools.get_screen_representation", _fake_rep), \
+             patch("agent_controller.agent.tools.settings") as st:
+            st.verify_actions = False
+            ex.click.side_effect = RuntimeError("boom")
+            with pytest.raises(RuntimeError):
+                tool.forward("btn_1")
+    finally:
+        clear_current_recorder()
+    assert rec.steps == []
+
+
+def test_recall_tool_name():
+    assert RecallTool().name == "recall"
+
+
+def test_recall_disabled_returns_notice():
+    tool = RecallTool()
+    with patch("agent_controller.agent.tools.settings") as st:
+        st.memory_enabled = False
+        out = tool.forward("任何任务")
+    assert "未启用" in out
+
+
+def test_recall_empty_store_returns_notice(tmp_path):
+    tool = RecallTool()
+    with patch("agent_controller.agent.tools.settings") as st:
+        st.memory_enabled = True
+        st.memory_path = str(tmp_path / "empty.json")
+        st.memory_recall_limit = 5
+        out = tool.forward("任何任务")
+    assert "暂无历史记忆" in out
+
+
+def test_recall_returns_markup_for_stored(tmp_path):
+    from agent_controller.memory.models import Trajectory, TrajectoryStep
+    from agent_controller.memory.store import MemoryStore
+    p = str(tmp_path / "m.json")
+    MemoryStore(p).add(Trajectory(
+        task="open calc", app="Calculator",
+        steps=[TrajectoryStep(tool="click", target="btn_1", outcome="changed")],
+        created_at="2026-06-21T10:00:00"))
+    tool = RecallTool()
+    with patch("agent_controller.agent.tools.settings") as st:
+        st.memory_enabled = True
+        st.memory_path = p
+        st.memory_recall_limit = 5
+        out = tool.forward("open calc")
+    assert "open calc" in out
+    assert "btn_1" in out
+
+
+def test_recall_exception_returns_notice():
+    tool = RecallTool()
+    with patch("agent_controller.agent.tools.settings") as st, \
+         patch("agent_controller.agent.tools.recent_n", side_effect=RuntimeError("boom")):
+        st.memory_enabled = True
+        st.memory_path = "ignored.json"
+        st.memory_recall_limit = 5
+        out = tool.forward("任何任务")
+    assert "暂无历史记忆" in out

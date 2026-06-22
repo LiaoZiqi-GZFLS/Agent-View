@@ -1,8 +1,12 @@
 from smolagents import Tool
 
 from agent_controller.action.executor import ActionExecutor
-from agent_controller.agent.verify import describe_change
+from agent_controller.agent.verify import classify_change, describe_change
 from agent_controller.config import settings
+from agent_controller.memory.models import TrajectoryStep
+from agent_controller.memory.recorder import get_current_recorder
+from agent_controller.memory.store import MemoryStore
+from agent_controller.memory.recall import recent_n, render_markup
 from agent_controller.perception import _capture_screen, get_screen_representation
 
 # Shared executor instance: actions are stateless w.r.t. each other, and a
@@ -31,6 +35,21 @@ def _verify_clause(before) -> str:
     return "; " + describe_change(before, after)
 
 
+def _record_step(step: TrajectoryStep) -> None:
+    """Push a step onto the current recorder, if a recorded run is active.
+
+    Best-effort: no recorder (e.g. outside run_task, or in tests) is a no-op,
+    and a recording failure must never break the action that just ran.
+    """
+    rec = get_current_recorder()
+    if rec is None:
+        return
+    try:
+        rec.add_step(step)
+    except Exception:  # noqa: BLE001 - recording must never fail the action
+        pass
+
+
 class ScreenshotTool(Tool):
     name = "screenshot"
     description = "截取当前屏幕并返回带 ID 的文本化元素列表。"
@@ -41,6 +60,31 @@ class ScreenshotTool(Tool):
         from agent_controller.perception import perceive_screen
 
         return perceive_screen()
+
+
+class RecallTool(Tool):
+    name = "recall"
+    description = "查询是否有相似历史任务的成功操作路径，返回历史轨迹供参考。开始新任务前可先调用。"
+    inputs = {
+        "task": {
+            "type": "string",
+            "description": "当前任务描述",
+        }
+    }
+    output_type = "string"
+
+    def forward(self, task: str) -> str:
+        if not settings.memory_enabled:
+            return "（记忆功能未启用）"
+        try:
+            trajs = recent_n(
+                MemoryStore(settings.memory_path), task, settings.memory_recall_limit
+            )
+        except Exception:  # noqa: BLE001 - recall is best-effort
+            return "（暂无历史记忆）"
+        if not trajs:
+            return "（暂无历史记忆）"
+        return render_markup(trajs)
 
 
 class ClickTool(Tool):
@@ -70,8 +114,12 @@ class ClickTool(Tool):
         before = _capture_or_none() if settings.verify_actions else None
         self.executor.click(cx, cy)
         msg = f"Clicked target '{target}' at ({cx}, {cy})"
+        outcome = "unverified"
         if settings.verify_actions:
-            msg += _verify_clause(before)
+            after = _capture_or_none()
+            msg += "; " + describe_change(before, after)
+            outcome = classify_change(before, after)
+        _record_step(TrajectoryStep(tool="click", target=target, coords=(cx, cy), outcome=outcome))
         return msg
 
 
@@ -107,8 +155,12 @@ class TypeTool(Tool):
         self.executor.click(cx, cy)
         self.executor.type_text(text)
         msg = f"Typed '{text}' into target '{target}' at ({cx}, {cy})"
+        outcome = "unverified"
         if settings.verify_actions:
-            msg += _verify_clause(before)
+            after = _capture_or_none()
+            msg += "; " + describe_change(before, after)
+            outcome = classify_change(before, after)
+        _record_step(TrajectoryStep(tool="type", target=target, text=text, coords=(cx, cy), outcome=outcome))
         return msg
 
 
@@ -133,6 +185,7 @@ class PressTool(Tool):
             self.executor.hotkey(keys)
         else:
             self.executor.press_key(key)
+        _record_step(TrajectoryStep(tool="press", key=key))
         return f"Pressed key '{key}'"
 
 
@@ -153,4 +206,5 @@ class LaunchAppTool(Tool):
 
     def forward(self, app_name: str) -> str:
         self.executor.launch_app(app_name)
+        _record_step(TrajectoryStep(tool="launch_app", app_name=app_name))
         return f"Launched application '{app_name}'"

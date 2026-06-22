@@ -28,17 +28,19 @@ The package lives under `src/agent_controller/` — work through the editable in
 
 ## Architecture
 
-Four layers, each independently swappable. Data flows one direction:
+Four perception→action layers, each independently swappable, data flowing one direction, plus a cross-cutting **memory/** layer that wraps a run:
 
 ```
 perception/  → representation/ → (LLM) → action/
 screenshot+OCR+detect   ID tagging + markup        resolve ref → click/type
+                          memory/ (wraps the run: recall before, record on success)
 ```
 
-- **perception/** — `get_screen_representation()` in `perception/__init__.py` is the pipeline hub: screenshot (mss, with retry) → detector + OCR → IoU dedup → `ScreenRepresentation`. `perceive_screen()` returns its markup string. Helpers: `window.py` (active-window/screen-size context, win32-based) and `compare.py` (`images_differ` for pre/post-action screenshot verification, not yet wired into the action tools).
+- **perception/** — `get_screen_representation()` in `perception/__init__.py` is the pipeline hub: screenshot (mss, with retry) → detector + OCR → IoU dedup → `ScreenRepresentation`. `perceive_screen()` returns its markup string. Helpers: `window.py` (active-window/screen-size context, win32-based) and `compare.py` (`images_differ`, used by post-action verification in the action tools).
 - **representation/** — `ElementRegistry` assigns deterministic type-prefixed IDs (`btn_1`, `input_1`, `txt_1`...). `ScreenRepresentation.resolve()` maps an LLM reference back to an element.
 - **action/** — `ActionExecutor` wraps pyautogui/pyperclip; `launch_app`, clipboard, retry.
-- **agent/** + **cli.py** — smolagents `CodeAgent` with `Screenshot/Click/Type/Press/LaunchApp` tools, driven by `LiteLLMModel` (any litellm provider).
+- **memory/** — action-memory layer (the `feature/action-memory` work). Records the step sequence of *successful* tasks and recalls them on similar tasks so the LLM can imitate a known-good path. `models.py` (`Trajectory`/`TrajectoryStep`), `store.py` (`MemoryStore`, JSON file at `settings.memory_path`), `recorder.py` (session recorder via a `ContextVar`), `runner.py` (`run_task`), `recall.py` (recall strategy + markup). See the memory convention below.
+- **agent/** + **cli.py** — smolagents `CodeAgent` with `Recall/Screenshot/Click/Type/Press/LaunchApp` tools, driven by `LiteLLMModel` (any litellm provider). `cli.main` runs the task through `memory.run_task(agent, task)` (not `agent.run` directly) so the trajectory is recorded; `INSTRUCTIONS` tells the LLM to call `recall(task)` first.
 
 ### Conventions that matter across files
 
@@ -51,10 +53,12 @@ screenshot+OCR+detect   ID tagging + markup        resolve ref → click/type
 - **Dedup keeps the richer element.** `deduplicate_elements` (merge.py) drops boxes with IoU > 0.6 against a kept one; priority is text-bearing first, then higher confidence. This is how OCR text regions and visual detections of the same widget get merged.
 - **Soft degradation in OmniParser.** Detection (YOLO) always runs; captioning (Florence-2) is optional and, on failure, logs a warning and degrades to detection-only rather than failing the call. Florence-2 forces `attn_implementation="sdpa"` to avoid a flash_attn dependency on Python 3.13.
 - **Captioning needs an isolated env.** Florence-2's vendored remote code is incompatible with `transformers >= 4.50` (KV-cache format change). Enabling caption (`OMNIPARSER_ENABLE_CAPTION=true`) requires a dedicated venv pinned to `transformers==4.49.0` via `requirements-caption.txt` — do not pin 4.49 globally. Run with `HF_HUB_OFFLINE=1` once weights are local. Detection-only needs none of this.
-- **动作生效验证（best-effort）.** `ClickTool`/`TypeTool` 在 `settings.verify_actions`（默认 `true`）开启时，动作前后各截一次屏（复用 `perception._capture_screen`），用 `compare.images_differ` 判断屏幕是否变化，把结论子句（`agent/verify.py` 的 `describe_change`）追加到返回字符串供 LLM 判断（错误恢复 Level 3，只报告不自动重试）。截图/对比失败只降级为「could not verify」，绝不掩盖动作已执行。`PressTool`/`LaunchAppTool` 不接入（生效语义模糊）。
+- **动作生效验证（best-effort）.** `ClickTool`/`TypeTool` 在 `settings.verify_actions`（默认 `true`）开启时，动作前后各截一次屏（复用 `perception._capture_screen`），用 `compare.images_differ` 判断屏幕是否变化。`agent/verify.py` 出两种结果：`describe_change` 给 LLM 看的子句（追加到返回字符串，错误恢复 Level 3，只报告不自动重试），`classify_change` 给机器看的 `changed`/`unchanged`/`unverified`（写入轨迹步骤的 `outcome`）。截图/对比失败只降级为「could not verify」/`unverified`，绝不掩盖动作已执行。`PressTool`/`LaunchAppTool` 不接入（生效语义模糊）。
+- **Action memory: record on success, recall on demand, everything best-effort.** `run_task` (memory/runner.py) sets a session `TrajectoryRecorder` on a `ContextVar`; each action tool pushes a `TrajectoryStep` via `_record_step` (a no-op when no recorder is active, so tools and tests work without a run wrapper). On success the trajectory is persisted; **failures are not recorded** (only known-good paths are remembered), and an **empty trajectory is skipped** so it can't overwrite a prior good path for the same task. `MemoryStore` (JSON) is bounded to 200 entries, replaces same-task entries with the latest, and reads a missing/corrupt file as empty. `RecallTool`/recall strategy is v1 `recent_n` — returns the newest N trajectories *without* semantic ranking; the LLM reads the menu and self-selects. Gated by `settings.memory_enabled` (default `true`, path `memory/trajectories.json`, recall limit 5). `TrajectoryStep.coords`/`outcome` are recorded but unused in v1 — they make the model replay-ready for a future phase. No store/recall/record failure ever breaks the running task.
 
 ## Testing notes
 
 - Integration tests are marked `@pytest.mark.integration` and `skipif` weights are absent — `pytest -q` is safe without downloading models.
 - Detector/captioner tests inject fakes onto `det._detector` / `det._captioner` after construction; follow this pattern rather than mocking torch.
 - The `mock` detector backend gives deterministic elements for smoke tests with zero model deps.
+- Memory tests (`test_memory_*.py`) point `MemoryStore` at a `tmp_path` file and drive the recorder directly — no real screen or model needed. Tool/recorder integration relies on the `ContextVar` being unset by default, so action-tool tests need no memory setup.
