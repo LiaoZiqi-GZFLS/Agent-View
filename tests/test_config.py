@@ -50,9 +50,16 @@ def test_memory_defaults():
     assert s.memory_enabled is True
     assert s.memory_path == "memory/trajectories.json"
     assert s.memory_recall_limit == 5
+    assert s.memory_recall_strategy == "similarity"
 
 
 def test_recovery_defaults():
     s = Settings()
     assert s.recovery_enabled is True
     assert s.recovery_stuck_threshold == 2
+
+
+def test_memory_recall_strategy_env_override(monkeypatch):
+    monkeypatch.setenv("MEMORY_RECALL_STRATEGY", "recent")
+    s = Settings()
+    assert s.memory_recall_strategy == "recent"
