@@ -73,3 +73,24 @@ def test_contextvar_set_get_clear():
     assert get_current_stack() is s
     clear_current_stack()
     assert get_current_stack() is None
+
+
+def test_current_stack_visible_across_threads():
+    """The session stack must be visible from a worker thread.
+
+    smolagents executes tool calls in a separate worker thread, so a
+    ContextVar (thread/context-isolated) would read None there and silently
+    disable recovery. The session holder must be plain process-global state so
+    a stack set on the main thread is visible wherever a tool runs.
+    """
+    import threading
+
+    set_current_stack(CheckpointStack())
+    seen = {}
+    try:
+        t = threading.Thread(target=lambda: seen.update(stack=get_current_stack()))
+        t.start()
+        t.join()
+        assert seen["stack"] is not None
+    finally:
+        clear_current_stack()

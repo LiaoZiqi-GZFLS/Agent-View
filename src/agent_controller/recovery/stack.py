@@ -1,18 +1,21 @@
-"""Session-scoped checkpoint stack, exposed via a contextvar.
+"""Session-scoped checkpoint stack, exposed via a process-global holder.
 
 Holds the safe points pushed during one task run plus the counters used for
 stuck-detection. Outside a recorded run the current stack is None and callers
 no-op. The stuck threshold is passed in at construction so action tools never
 need to read settings — keeps them decoupled and easy to test.
+
+The "current" stack is a plain module-level global, NOT a ContextVar: smolagents
+executes tool calls in a worker thread, and a ContextVar set on the main thread
+would read None there, silently disabling recovery. The CLI runs one task per
+process (run_task brackets set/clear), so process-global session state is both
+correct and visible wherever a tool runs.
 """
-from contextvars import ContextVar
 from typing import List, Optional
 
 from agent_controller.recovery.models import Checkpoint
 
-_current_stack: ContextVar[Optional["CheckpointStack"]] = ContextVar(
-    "current_stack", default=None
-)
+_current_stack: Optional["CheckpointStack"] = None
 
 
 class CheckpointStack:
@@ -61,12 +64,14 @@ class CheckpointStack:
 
 
 def set_current_stack(stack: Optional[CheckpointStack]) -> None:
-    _current_stack.set(stack)
+    global _current_stack
+    _current_stack = stack
 
 
 def get_current_stack() -> Optional[CheckpointStack]:
-    return _current_stack.get()
+    return _current_stack
 
 
 def clear_current_stack() -> None:
-    _current_stack.set(None)
+    global _current_stack
+    _current_stack = None

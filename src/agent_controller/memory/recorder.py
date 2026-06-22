@@ -1,17 +1,21 @@
-"""Session-scoped trajectory recorder, exposed via a contextvar.
+"""Session-scoped trajectory recorder, exposed via a process-global holder.
 
 Action tools push a step onto the "current" recorder while a recorded run is
 active. Outside a recorded run the current recorder is None and pushes are
 no-ops, so tools stay usable (and tests stay untouched) without a run wrapper.
+
+The "current" recorder is a plain module-level global, NOT a ContextVar:
+smolagents executes tool calls in a worker thread, and a ContextVar set on the
+main thread would read None there — so tools would record nothing and no
+trajectory would ever persist. The CLI runs one task per process (run_task
+brackets set/clear), so process-global session state is both correct and
+visible wherever a tool runs.
 """
-from contextvars import ContextVar
 from typing import List, Optional
 
 from agent_controller.memory.models import Trajectory, TrajectoryStep
 
-_current_recorder: ContextVar[Optional["TrajectoryRecorder"]] = ContextVar(
-    "current_recorder", default=None
-)
+_current_recorder: Optional["TrajectoryRecorder"] = None
 
 
 class TrajectoryRecorder:
@@ -30,12 +34,14 @@ class TrajectoryRecorder:
 
 
 def set_current_recorder(rec: Optional[TrajectoryRecorder]) -> None:
-    _current_recorder.set(rec)
+    global _current_recorder
+    _current_recorder = rec
 
 
 def get_current_recorder() -> Optional[TrajectoryRecorder]:
-    return _current_recorder.get()
+    return _current_recorder
 
 
 def clear_current_recorder() -> None:
-    _current_recorder.set(None)
+    global _current_recorder
+    _current_recorder = None

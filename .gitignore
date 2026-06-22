@@ -37,3 +37,7 @@ Thumbs.db
 # IDE
 .idea/
 .vscode/
+
+# Local manual-test scratch output
+_agent_run.log
+_perception_test.txt

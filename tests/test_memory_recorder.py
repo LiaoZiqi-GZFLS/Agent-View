@@ -25,3 +25,23 @@ def test_contextvar_set_get_clear():
     assert get_current_recorder() is rec
     clear_current_recorder()
     assert get_current_recorder() is None
+
+
+def test_current_recorder_visible_across_threads():
+    """The session recorder must be visible from a worker thread.
+
+    smolagents runs tool calls in a separate worker thread; a ContextVar would
+    read None there, so action tools would record nothing and no trajectory
+    would ever persist. The session holder must be plain process-global state.
+    """
+    import threading
+
+    set_current_recorder(TrajectoryRecorder(task="t", app=""))
+    seen = {}
+    try:
+        t = threading.Thread(target=lambda: seen.update(rec=get_current_recorder()))
+        t.start()
+        t.join()
+        assert seen["rec"] is not None
+    finally:
+        clear_current_recorder()
