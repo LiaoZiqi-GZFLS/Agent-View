@@ -77,6 +77,12 @@ python -m agent_controller.cli "打开计算器，计算 1 + 1"
 | `MEMORY_RECALL_STRATEGY` | `similarity` | `recent`（最近 N 条）/ `similarity`（按任务相似度排序） |
 | `RECOVERY_ENABLED` | `true` | 卡住时回到安全点重新决策（错误恢复 Level 4） |
 | `RECOVERY_STUCK_THRESHOLD` | `2` | 连续多少次屏幕无变化判定为卡住并提示 restore |
+| `CODE_SANDBOX_MODE` | `restricted` | 代码沙箱模式：`restricted` / `confirm_each` / `unrestricted` |
+| `CODE_WORKING_DIR` | `.` | 代码执行的工作目录 |
+| `CODE_EXEC_TIMEOUT` | `30` | 代码执行超时（秒） |
+| `SKILL_ENABLED` | `true` | 是否启用 Skill 系统 |
+| `SKILL_PATHS` | — | 额外的 Skill 搜索路径（逗号分隔） |
+| `SKILL_DEFAULT_TIMEOUT` | `600` | Skill 默认超时（秒） |
 
 ## 测试
 
@@ -138,7 +144,21 @@ HF_HUB_OFFLINE=1 .venv/Scripts/python -m agent_controller.cli "你的任务"
 
 权重就位后可跑集成测试验证真实推理：`pytest -m integration -q`。
 
-## 注意事项
+## 代码与 Skill 能力
+
+Agent 内置代码执行与 Skill 调用能力，LLM 可在任务中直接运行 Python/Shell 脚本、读写文件、执行测试，或调用预置 Skill：
+
+```bash
+python -m agent_controller.cli "读取当前目录的 README.md，统计行数并输出"
+python -m agent_controller.cli "运行 pytest tests/test_memory_store.py -v"
+```
+
+安全模式通过 `CODE_SANDBOX_MODE` 控制：
+- `restricted`（默认）：仅允许白名单内模块，禁止网络与文件系统越界访问
+- `confirm_each`：每次执行前需用户确认
+- `unrestricted`：完全开放（仅限可信环境）
+
+Skill 系统支持从 `.claude/skills/agent_controller/` 加载外部 Skill 入口，也可通过 `SKILL_PATHS` 指定额外搜索路径。
 
 - 当前仅在 Windows 上验证；纯视觉方案设计上跨平台，后续可扩展 macOS/Linux。
 - 首次运行 OCR 会自动下载模型。
@@ -155,4 +175,5 @@ HF_HUB_OFFLINE=1 .venv/Scripts/python -m agent_controller.cli "你的任务"
 - [x] 动作记忆层 v1（记录成功路径 + recall 工具顾问式召回；重放就绪，待下期）
 - [x] 动作记忆层 v2（语义召回：按任务相似度排序历史路径）
 - [x] checkpoint 与状态恢复 v1（错误恢复 Level 4：安全点+重做阶段，顾问式）
+- [x] 代码能力与内置 Skill 系统（Python/Shell、文件、测试、skill 调用）
 - [ ] 跨平台执行层（macOS / Linux）
