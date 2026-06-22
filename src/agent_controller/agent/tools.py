@@ -7,7 +7,7 @@ from agent_controller.config import settings
 from agent_controller.memory.models import TrajectoryStep
 from agent_controller.memory.recorder import get_current_recorder
 from agent_controller.memory.store import MemoryStore
-from agent_controller.memory.recall import recent_n, render_markup
+from agent_controller.memory.recall import get_recall_strategy, render_markup
 from agent_controller.recovery.models import Checkpoint
 from agent_controller.recovery.stack import get_current_stack
 
@@ -102,7 +102,8 @@ class RecallTool(Tool):
         if not settings.memory_enabled:
             return "（记忆功能未启用）"
         try:
-            trajs = recent_n(
+            strategy = get_recall_strategy()
+            trajs = strategy(
                 MemoryStore(settings.memory_path), task, settings.memory_recall_limit
             )
         except Exception:  # noqa: BLE001 - recall is best-effort
