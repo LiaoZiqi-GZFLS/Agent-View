@@ -24,10 +24,12 @@ class _Agent:
         return self.result
 
 
-def _patch_settings(tmp_path, enabled=True):
+def _patch_settings(tmp_path, enabled=True, recovery=False):
     st = patch("agent_controller.memory.runner.settings").start()
     st.memory_enabled = enabled
     st.memory_path = str(tmp_path / "m.json")
+    st.recovery_enabled = recovery
+    st.recovery_stuck_threshold = 2
     return st
 
 
@@ -96,5 +98,48 @@ def test_empty_trajectory_not_persisted(tmp_path):
             out = run_task(agent, "noop task")
         assert out == "done"
         assert MemoryStore(st.memory_path).load() == []  # empty path not stored
+    finally:
+        patch.stopall()
+
+
+def test_recovery_only_enters_wrapper_and_sets_stack(tmp_path):
+    # memory off, recovery on: must still wrap the run and expose a stack.
+    _patch_settings(tmp_path, enabled=False, recovery=True)
+    seen = {}
+    try:
+        class _A:
+            def run(self, task):
+                from agent_controller.recovery.stack import get_current_stack
+                seen["stack"] = get_current_stack()
+                return "ok"
+        out = run_task(_A(), "t")
+        assert out == "ok"
+        assert seen["stack"] is not None
+    finally:
+        patch.stopall()
+
+
+def test_stack_cleared_after_run(tmp_path):
+    _patch_settings(tmp_path, enabled=False, recovery=True)
+    try:
+        class _A:
+            def run(self, task):
+                return "ok"
+        run_task(_A(), "t")
+        from agent_controller.recovery.stack import get_current_stack
+        assert get_current_stack() is None
+    finally:
+        patch.stopall()
+
+
+def test_both_disabled_bypasses(tmp_path):
+    _patch_settings(tmp_path, enabled=False, recovery=False)
+    try:
+        agent = _Agent(result="done")
+        out = run_task(agent, "do it")
+        assert out == "done"
+        assert agent.calls == 1
+        from agent_controller.recovery.stack import get_current_stack
+        assert get_current_stack() is None
     finally:
         patch.stopall()
