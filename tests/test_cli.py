@@ -31,6 +31,9 @@ def test_create_agent_has_code_and_skill_tools():
     assert "write_file" in names
     assert "run_tests" in names
     assert "skill" in names
+    assert "init" in names
+    assert "compact" in names
+    assert "context" in names
 
 
 @patch("agent_controller.cli.create_agent")
