@@ -27,6 +27,11 @@ class McpManager:
                 "uia",
                 [sys.executable, "-m", "agent_controller.mcp.servers.uia_server"],
             )
+        if settings.mcp_context7_enabled:
+            await self._start_server(
+                "context7",
+                [sys.executable, "-m", "agent_controller.mcp.servers.context7_server"],
+            )
 
     async def _start_server(self, name: str, cmd: list) -> None:
         client = McpClient(name)

@@ -57,6 +57,7 @@ class Settings(BaseSettings):
     # Built-in MCP servers
     mcp_playwright_enabled: bool = True
     mcp_uia_enabled: bool = True
+    mcp_context7_enabled: bool = True
     mcp_host_enabled: bool = False
 
     # Logging

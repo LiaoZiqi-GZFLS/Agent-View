@@ -42,6 +42,7 @@ INSTRUCTIONS = """你是一名桌面与代码操控助手。你可以通过截�
 - skill(name, args?): 调用内置 skill 执行复杂工作流（如 writing_plans、test_driven_development、finishing_branch）
 - playwright(tool, tool_args?): 通过内置 Playwright MCP server 驱动浏览器
 - uia(tool, tool_args?): 通过内置 UIA MCP server 驱动 Windows 原生应用
+- context7(tool, tool_args?): 通过 Context7 API 检索技术库文档（无需 API key，支持 resolve_library / query_docs）
 
 工作流程：
 1. 开始任务前，先调用 recall(task) 查看是否有相似历史任务的成功路径，有则参考、无则正常进行。

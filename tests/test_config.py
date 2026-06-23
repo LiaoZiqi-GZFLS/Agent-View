@@ -108,3 +108,15 @@ def test_mcp_env_overrides(monkeypatch):
     assert s.mcp_playwright_enabled is False
     assert s.mcp_uia_enabled is False
     assert s.mcp_host_enabled is True
+
+
+def test_mcp_context7_default():
+    s = Settings()
+    assert s.mcp_context7_enabled is True
+
+
+def test_mcp_context7_env_override(monkeypatch):
+    monkeypatch.setenv("MCP_CONTEXT7_ENABLED", "false")
+    from agent_controller.config import Settings
+    s = Settings()
+    assert s.mcp_context7_enabled is False
