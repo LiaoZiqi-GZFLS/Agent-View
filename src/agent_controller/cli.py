@@ -5,6 +5,8 @@ Usage:
 """
 
 import argparse
+import asyncio
+from typing import Optional
 
 from smolagents import CodeAgent, LiteLLMModel
 
@@ -26,6 +28,7 @@ from agent_controller.agent.tools import (
 )
 from agent_controller.config import settings
 from agent_controller.memory.runner import run_task
+from agent_controller.mcp.manager import McpManager
 
 
 INSTRUCTIONS = """你是一名桌面与代码操控助手。你可以通过截图观察屏幕，并通过鼠标、键盘操作电脑；也可以执行代码、读写文件、运行测试。
@@ -37,6 +40,8 @@ INSTRUCTIONS = """你是一名桌面与代码操控助手。你可以通过截�
 - write_file(path, content): 写入/修改文件
 - run_tests(target?): 运行 pytest
 - skill(name, args?): 调用内置 skill 执行复杂工作流（如 writing_plans、test_driven_development、finishing_branch）
+- playwright(tool, tool_args?): 通过内置 Playwright MCP server 驱动浏览器
+- uia(tool, tool_args?): 通过内置 UIA MCP server 驱动 Windows 原生应用
 
 工作流程：
 1. 开始任务前，先调用 recall(task) 查看是否有相似历史任务的成功路径，有则参考、无则正常进行。
@@ -46,6 +51,17 @@ INSTRUCTIONS = """你是一名桌面与代码操控助手。你可以通过截�
 5. 若收到「连续无变化」提示或发现卡住，调用 restore() 取回最近安全点与当前屏幕对照，重新决策后重做该阶段。
 6. 完成任务后用 final_answer() 返回结果。
 """
+
+
+_mcp_manager: Optional[McpManager] = None
+
+
+def get_mcp_manager() -> McpManager:
+    """Return the global MCP manager, creating it on first call."""
+    global _mcp_manager
+    if _mcp_manager is None:
+        _mcp_manager = McpManager()
+    return _mcp_manager
 
 
 def create_agent() -> CodeAgent:
@@ -74,14 +90,24 @@ def create_agent() -> CodeAgent:
     return CodeAgent(tools=tools, model=model, instructions=INSTRUCTIONS)
 
 
+async def _run(task: str) -> None:
+    """Async body: start MCP manager, run task, stop manager."""
+    manager = get_mcp_manager()
+    await manager.start()
+    try:
+        agent = create_agent()
+        result = run_task(agent, task)
+        print(result)
+    finally:
+        await manager.stop()
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Agent Controller CLI")
     parser.add_argument("task", help="要执行的任务描述")
     args = parser.parse_args()
 
-    agent = create_agent()
-    result = run_task(agent, args.task)
-    print(result)
+    asyncio.run(_run(args.task))
 
 
 if __name__ == "__main__":

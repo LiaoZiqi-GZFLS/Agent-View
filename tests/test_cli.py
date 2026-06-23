@@ -1,3 +1,5 @@
+from unittest.mock import AsyncMock, MagicMock, patch
+
 from agent_controller.cli import create_agent
 
 
@@ -29,3 +31,26 @@ def test_create_agent_has_code_and_skill_tools():
     assert "write_file" in names
     assert "run_tests" in names
     assert "skill" in names
+
+
+@patch("agent_controller.cli.create_agent")
+@patch("agent_controller.cli.run_task")
+@patch("agent_controller.cli.get_mcp_manager")
+def test_cli_starts_mcp_manager(mock_get_mcp_manager, mock_run_task, mock_create_agent):
+    """CLI should start MCP manager before running task and stop it after."""
+    import asyncio
+
+    mock_manager = AsyncMock()
+    mock_get_mcp_manager.return_value = mock_manager
+
+    mock_agent = MagicMock()
+    mock_create_agent.return_value = mock_agent
+    mock_run_task.return_value = "done"
+
+    from agent_controller.cli import _run
+
+    asyncio.run(_run("test task"))
+
+    mock_manager.start.assert_awaited_once()
+    mock_run_task.assert_called_once_with(mock_agent, "test task")
+    mock_manager.stop.assert_awaited_once()
