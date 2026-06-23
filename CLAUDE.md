@@ -25,7 +25,8 @@ pytest tests/test_mcp_host.py -q                                      # MCP host
 pytest tests/test_code_*.py -q                                        # code/sandbox/tests tool tests
 
 python -m agent_controller.cli "打开计算器，计算 1 + 1"   # run the agent
-python -m agent_controller.cli init                       # generate CLAUDE.md for the current project
+python -m agent_controller.cli init                       # generate or incrementally improve CONTROLLER.md
+python -m agent_controller.cli init --overwrite           # regenerate CONTROLLER.md from scratch
 python -m agent_controller.cli context                    # show current context usage and loaded skills
 python examples/calculator_example.py                     # same flow as a script
 python -m agent_controller.cli "读取 README.md，统计行数并输出"  # code + shell tools

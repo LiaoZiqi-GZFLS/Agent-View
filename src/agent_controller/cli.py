@@ -55,7 +55,7 @@ INSTRUCTIONS = """你是一名桌面与代码操控助手。你可以通过截�
 - playwright(tool, tool_args?): 通过内置 Playwright MCP server 驱动浏览器
 - uia(tool, tool_args?): 通过内置 UIA MCP server 驱动 Windows 原生应用
 - context7(tool, tool_args?): 通过 Context7 API 检索技术库文档（无需 API key，支持 resolve_library / query_docs）
-- init(output_path?, overwrite?): 分析当前代码库并生成/刷新 CLAUDE.md
+- init(output_path?, overwrite?): 分析当前代码库并生成/刷新 CONTROLLER.md。若文件已存在，会查找最近改动并询问 LLM 是否需要增量改进文档
 - compact(keep_recent?): 压缩当前会话的操作历史，减少上下文占用
 - context(): 查看当前上下文使用情况、已加载技能与配置
 
@@ -156,9 +156,9 @@ def main() -> int:
     run_parser = subparsers.add_parser("run", help="Run an agent task (default)")
     run_parser.add_argument("task", nargs=argparse.REMAINDER, help="Task description")
 
-    init_parser = subparsers.add_parser("init", help="Generate CLAUDE.md for the current project")
-    init_parser.add_argument("--output", default="CLAUDE.md", help="Output path for CLAUDE.md")
-    init_parser.add_argument("--overwrite", action="store_true", help="Overwrite existing file")
+    init_parser = subparsers.add_parser("init", help="Generate CONTROLLER.md for the current project")
+    init_parser.add_argument("--output", default="CONTROLLER.md", help="Output path for CONTROLLER.md")
+    init_parser.add_argument("--overwrite", action="store_true", help="Regenerate from scratch instead of incrementally improving")
     init_parser.set_defaults(handler=_run_init)
 
     compact_parser = subparsers.add_parser("compact", help="Compact the current session trajectory")

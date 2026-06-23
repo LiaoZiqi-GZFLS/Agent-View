@@ -243,24 +243,28 @@ class SkillTool(Tool):
 
 class InitTool(Tool):
     name = "init"
-    description = "Analyze the current codebase and generate or refresh CLAUDE.md."
+    description = (
+        "Analyze the current codebase and generate or refresh CONTROLLER.md. "
+        "If CONTROLLER.md already exists, detects recent changes and uses the "
+        "configured LLM to decide whether the document needs incremental improvement."
+    )
     inputs = {
         "output_path": {
             "type": "string",
-            "description": "Path for the generated CLAUDE.md file",
-            "default": "CLAUDE.md",
+            "description": "Path for the generated CONTROLLER.md file",
+            "default": "CONTROLLER.md",
             "nullable": True,
         },
         "overwrite": {
             "type": "boolean",
-            "description": "If true, overwrite an existing CLAUDE.md",
+            "description": "If true, regenerate from scratch instead of incrementally improving",
             "default": False,
             "nullable": True,
         },
     }
     output_type = "string"
 
-    def forward(self, output_path: str = "CLAUDE.md", overwrite: bool = False) -> str:
+    def forward(self, output_path: str = "CONTROLLER.md", overwrite: bool = False) -> str:
         result = InitSkill().run({"output_path": output_path, "overwrite": overwrite})
         return result.output if result.success else f"Error: {result.output}"
 
