@@ -1,5 +1,6 @@
 """MCP stdio client wrapper."""
 import asyncio
+import concurrent.futures
 import logging
 import threading
 from contextlib import AsyncExitStack
@@ -12,66 +13,99 @@ logger = logging.getLogger(__name__)
 
 
 class McpClient:
-    """A thin wrapper around the official MCP Python SDK stdio client."""
+    """A thin wrapper around the official MCP Python SDK stdio client.
+
+    Each client owns a dedicated event-loop thread so all async operations
+    (stdio transport, session calls) run on the same loop and in the same
+    task. This lets synchronous callers such as ``Skill.run()`` invoke tools
+    without worrying about whether an event loop is already running in the
+    calling thread.
+    """
 
     def __init__(self, name: str):
         self.name = name
         self.session: Optional[ClientSession] = None
-        self._exit_stack = AsyncExitStack()
+        self._loop = asyncio.new_event_loop()
+        self._thread = threading.Thread(target=self._loop.run_forever, daemon=True)
+        self._thread.start()
+        self._queue: asyncio.Queue = asyncio.Queue()
+        self._runner = asyncio.run_coroutine_threadsafe(self._run_loop(), self._loop)
+
+    async def _run_loop(self) -> None:
+        """Process commands on the dedicated loop; owns the AsyncExitStack."""
+        exit_stack = AsyncExitStack()
+        try:
+            while True:
+                item = await self._queue.get()
+                if item is None:
+                    break
+                future, op, args = item
+                try:
+                    if op == "connect":
+                        cmd = args["cmd"]
+                        params = StdioServerParameters(command=cmd[0], args=cmd[1:])
+                        streams = await exit_stack.enter_async_context(stdio_client(params))
+                        read, write = streams
+                        self.session = await exit_stack.enter_async_context(
+                            ClientSession(read, write)
+                        )
+                        await self.session.initialize()
+                        future.set_result(None)
+                    elif op == "list_tools":
+                        tools = await self.session.list_tools()
+                        future.set_result([t.model_dump() for t in tools.tools])
+                    elif op == "call_tool":
+                        result = await self.session.call_tool(args["tool"], args["args"])
+                        future.set_result(
+                            {
+                                "content": [c.model_dump() for c in result.content],
+                                "isError": result.isError,
+                            }
+                        )
+                except Exception as exc:  # noqa: BLE001
+                    future.set_exception(exc)
+        finally:
+            try:
+                await exit_stack.aclose()
+            except asyncio.CancelledError:
+                pass
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("Error closing MCP client '%s': %s", self.name, exc)
+
+    def _submit(self, op: str, args: Dict[str, Any]) -> concurrent.futures.Future:
+        future: concurrent.futures.Future = concurrent.futures.Future()
+        self._loop.call_soon_threadsafe(self._queue.put_nowait, (future, op, args))
+        return future
 
     async def connect(self, cmd: List[str]) -> None:
-        params = StdioServerParameters(command=cmd[0], args=cmd[1:])
-        streams = await self._exit_stack.enter_async_context(stdio_client(params))
-        read, write = streams
-        self.session = await self._exit_stack.enter_async_context(ClientSession(read, write))
-        await self.session.initialize()
+        await asyncio.wrap_future(self._submit("connect", {"cmd": cmd}))
 
     def call_tool_sync(self, tool_name: str, args: Dict[str, Any]) -> Dict[str, Any]:
-        """Call a tool synchronously from any thread/event-loop context.
-
-        Runs the async call in a dedicated thread so ``asyncio.run()`` always
-        has a fresh event loop, avoiding "cannot be called from a running event
-        loop" errors when invoked from async contexts like the MCP host.
-        """
-        result_container: Dict[str, Any] = {}
-
-        def _target():
-            try:
-                result_container["result"] = asyncio.run(self.call_tool(tool_name, args))
-            except BaseException as exc:  # noqa: BLE001
-                result_container["exception"] = exc
-
-        t = threading.Thread(target=_target)
-        t.start()
-        t.join()
-        if "exception" in result_container:
-            raise result_container["exception"]
-        return result_container["result"]
+        """Call a tool synchronously from any thread/event-loop context."""
+        return self._submit("call_tool", {"tool": tool_name, "args": args}).result()
 
     async def list_tools(self) -> List[Dict[str, Any]]:
-        if self.session is None:
-            raise RuntimeError(f"MCP client '{self.name}' is not connected")
-        tools = await self.session.list_tools()
-        return [t.model_dump() for t in tools.tools]
+        return await asyncio.wrap_future(self._submit("list_tools", {}))
 
     async def call_tool(self, tool_name: str, args: Dict[str, Any]) -> Dict[str, Any]:
-        if self.session is None:
-            raise RuntimeError(f"MCP client '{self.name}' is not connected")
-        result = await self.session.call_tool(tool_name, args)
-        return {
-            "content": [c.model_dump() for c in result.content],
-            "isError": result.isError,
-        }
+        # Kept async for callers already running on this client's loop; external
+        # callers should use call_tool_sync.
+        return await asyncio.wrap_future(
+            self._submit("call_tool", {"tool": tool_name, "args": args})
+        )
 
     async def close(self) -> None:
+        if self._runner.done():
+            return
+        self._loop.call_soon_threadsafe(self._queue.put_nowait, None)
         try:
-            await self._exit_stack.aclose()
+            await asyncio.wrap_future(self._runner)
         except asyncio.CancelledError:
-            # stdio_client cleanup may raise CancelledError during process
-            # termination; swallow it to avoid masking the real task result.
             pass
         except Exception as exc:  # noqa: BLE001
-            logger.warning("Error closing MCP client '%s': %s", self.name, exc)
+            logger.warning("Error stopping MCP client '%s': %s", self.name, exc)
             raise
         finally:
             self.session = None
+            self._loop.call_soon_threadsafe(self._loop.stop)
+            self._thread.join(timeout=5)
