@@ -83,6 +83,9 @@ python -m agent_controller.cli "打开计算器，计算 1 + 1"
 | `SKILL_ENABLED` | `true` | 是否启用 Skill 系统 |
 | `SKILL_PATHS` | — | 额外的 Skill 搜索路径（逗号分隔） |
 | `SKILL_DEFAULT_TIMEOUT` | `600` | Skill 默认超时（秒） |
+| `MCP_PLAYWRIGHT_ENABLED` | `true` | 内置 Playwright MCP server |
+| `MCP_UIA_ENABLED` | `true` | 内置 UIA MCP server（仅 Windows） |
+| `MCP_HOST_ENABLED` | `false` | 对外暴露 Agent-Controller 为 MCP host |
 
 ## 测试
 
@@ -144,6 +147,26 @@ HF_HUB_OFFLINE=1 .venv/Scripts/python -m agent_controller.cli "你的任务"
 
 权重就位后可跑集成测试验证真实推理：`pytest -m integration -q`。
 
+Agent-Controller 内置两个 MCP server：
+
+- `playwright`：浏览器自动化（Chromium/Firefox/WebKit）。
+- `uia`：Windows 原生应用无障碍树自动化。
+
+Agent 通过 `skill(name="playwright", args={...})` / `skill(name="uia", args={...})` 调用。
+
+同时，Agent-Controller 也可作为 MCP server 被 Claude Desktop 调用：
+
+```json
+{
+  "mcpServers": {
+    "agent-controller": {
+      "command": "python",
+      "args": ["-m", "agent_controller.mcp.host"]
+    }
+  }
+}
+```
+
 ## 代码与 Skill 能力
 
 Agent 内置代码执行与 Skill 调用能力，LLM 可在任务中直接运行 Python/Shell 脚本、读写文件、执行测试，或调用预置 Skill：
@@ -176,4 +199,5 @@ Skill 系统支持从 `.claude/skills/agent_controller/` 加载外部 Skill 入�
 - [x] 动作记忆层 v2（语义召回：按任务相似度排序历史路径）
 - [x] checkpoint 与状态恢复 v1（错误恢复 Level 4：安全点+重做阶段，顾问式）
 - [x] 代码能力与内置 Skill 系统（Python/Shell、文件、测试、skill 调用）
+- [x] Playwright/UIA MCP 内置 skill 与对外 MCP host
 - [ ] 跨平台执行层（macOS / Linux）
