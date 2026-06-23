@@ -64,6 +64,12 @@ def get_mcp_manager() -> McpManager:
     return _mcp_manager
 
 
+def set_mcp_manager(manager: McpManager) -> None:
+    """Replace the global MCP manager (useful for tests / alternate hosts)."""
+    global _mcp_manager
+    _mcp_manager = manager
+
+
 def create_agent() -> CodeAgent:
     """Build the CodeAgent wired with desktop control tools."""
     model = LiteLLMModel(

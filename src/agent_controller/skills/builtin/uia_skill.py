@@ -1,5 +1,4 @@
 """Windows UI Automation skill via MCP."""
-import asyncio
 from typing import Any, Dict
 
 from agent_controller.skills.base import Skill, SkillResult
@@ -41,7 +40,7 @@ class UiaSkill(Skill):
         tool_name = args["tool"]
         tool_args = args.get("tool_args", {})
         try:
-            result = asyncio.run(client.call_tool(tool_name, tool_args))
+            result = client.call_tool_sync(tool_name, tool_args)
         except Exception as exc:  # noqa: BLE001
             return SkillResult(
                 success=False,

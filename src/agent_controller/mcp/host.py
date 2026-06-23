@@ -22,6 +22,8 @@ from agent_controller.agent.tools import (
     TypeTool,
     WriteFileTool,
 )
+from agent_controller.config import settings
+from agent_controller.mcp.manager import McpManager
 
 server = Server("agent-controller")
 
@@ -69,7 +71,7 @@ async def call_tool(name: str, arguments: Dict[str, Any]):
     if tool is None:
         return [TextContent(type="text", text=f"Unknown tool: {name}")]
     try:
-        result = tool.forward(**arguments)
+        result = await asyncio.to_thread(tool.forward, **arguments)
         if isinstance(result, str):
             return [TextContent(type="text", text=result)]
         return [TextContent(type="text", text=str(result))]
@@ -78,8 +80,15 @@ async def call_tool(name: str, arguments: Dict[str, Any]):
 
 
 async def main():
-    async with stdio_server() as (read, write):
-        await server.run(read, write, server.create_initialization_options())
+    manager = McpManager()
+    if settings.mcp_host_enabled:
+        await manager.start()
+    try:
+        async with stdio_server() as (read, write):
+            await server.run(read, write, server.create_initialization_options())
+    finally:
+        if settings.mcp_host_enabled:
+            await manager.stop()
 
 
 if __name__ == "__main__":

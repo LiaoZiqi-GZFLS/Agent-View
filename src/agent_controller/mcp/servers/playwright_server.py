@@ -10,6 +10,7 @@ from playwright.async_api import async_playwright
 
 server = Server("agent-controller-playwright")
 
+_playwright = None
 _browser = None
 _context = None
 _page = None
@@ -159,14 +160,14 @@ async def call_tool(name: str, arguments: Dict[str, Any]):
 
 
 async def _dispatch(name: str, args: Dict[str, Any]):
-    global _browser, _context, _page
+    global _playwright, _browser, _context, _page
 
     if name == "browser_launch":
         await _browser_close()
-        p = await async_playwright().start()
+        _playwright = await async_playwright().start()
         browser_type = args.get("browser_type", "chromium")
         headless = args.get("headless", True)
-        launch_func = getattr(p, browser_type).launch
+        launch_func = getattr(_playwright, browser_type).launch
         try:
             _browser = await launch_func(headless=headless)
         except Exception as exc:  # noqa: BLE001
@@ -245,16 +246,31 @@ async def _dispatch(name: str, args: Dict[str, Any]):
 
 
 async def _browser_close():
-    global _browser, _context, _page
+    global _playwright, _browser, _context, _page
     if _page:
-        await _page.close()
+        try:
+            await _page.close()
+        except Exception:  # noqa: BLE001
+            pass
         _page = None
     if _context:
-        await _context.close()
+        try:
+            await _context.close()
+        except Exception:  # noqa: BLE001
+            pass
         _context = None
     if _browser:
-        await _browser.close()
+        try:
+            await _browser.close()
+        except Exception:  # noqa: BLE001
+            pass
         _browser = None
+    if _playwright:
+        try:
+            await _playwright.stop()
+        except Exception:  # noqa: BLE001
+            pass
+        _playwright = None
 
 
 async def main():

@@ -1,4 +1,5 @@
 """Lifecycle manager for built-in MCP servers."""
+import asyncio
 import logging
 import sys
 from typing import Dict, Optional
@@ -44,6 +45,10 @@ class McpManager:
             try:
                 await client.close()
                 logger.info("MCP server '%s' stopped", name)
+            except asyncio.CancelledError:
+                # Process cleanup may raise CancelledError; swallow to keep
+                # shutdown best-effort.
+                pass
             except Exception as exc:  # noqa: BLE001
                 logger.warning("Error stopping MCP server '%s': %s", name, exc)
         self._servers.clear()

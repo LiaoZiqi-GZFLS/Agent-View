@@ -101,7 +101,8 @@ async def _dispatch(name: str, args: Dict[str, Any]):
         raise RuntimeError(f"Unknown tool: {name}")
 
     eid = args.get("element_id")
-    element = _find_element_by_id(_get_root(), eid)
+    root = _get_root()
+    element = _find_element_by_id(root, eid)
     if element is None:
         raise RuntimeError(f"Element not found: {eid}")
 
@@ -155,7 +156,10 @@ def _get_root(app_name: Optional[str] = None):
         if not window.Exists(0):
             raise RuntimeError(f"Window not found: {app_name}")
         return window
-    return uiautomation.GetForegroundControl()
+    root = uiautomation.GetForegroundControl()
+    if root is None:
+        raise RuntimeError("No foreground window found")
+    return root
 
 
 def _find_element_by_id(root, eid: str):

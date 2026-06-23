@@ -1,5 +1,5 @@
 """Tests for Playwright skill routing to MCP server."""
-from unittest.mock import AsyncMock, Mock, patch
+from unittest.mock import Mock, patch
 
 import pytest
 
@@ -8,8 +8,8 @@ from agent_controller.skills.builtin.playwright_skill import PlaywrightSkill
 
 def test_playwright_skill_routes_call():
     skill = PlaywrightSkill()
-    mock_client = AsyncMock()
-    mock_client.call_tool = AsyncMock(
+    mock_client = Mock()
+    mock_client.call_tool_sync = Mock(
         return_value={"isError": False, "content": [{"type": "text", "text": "ok"}]}
     )
     manager = Mock()
@@ -23,6 +23,9 @@ def test_playwright_skill_routes_call():
         )
     assert result.success is True
     assert "ok" in result.output
+    mock_client.call_tool_sync.assert_called_once_with(
+        "browser_navigate", {"url": "https://example.com"}
+    )
 
 
 def test_playwright_skill_missing_client():

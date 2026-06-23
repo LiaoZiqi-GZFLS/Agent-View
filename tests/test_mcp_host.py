@@ -31,7 +31,7 @@ def test_mcp_host_lists_tools():
         text=True,
         encoding="utf-8",
         errors="replace",
-        timeout=10,
+        timeout=30,
     )
     # The host may fail to start if imports are missing; assert on returncode
     assert proc.returncode == 0, f"stderr: {proc.stderr}"
