@@ -32,16 +32,46 @@ class ActionExecutor:
         lx, ly = self._to_logical(x, y)
         pyautogui.moveTo(lx, ly)
 
-    def drag(self, start: Tuple[int, int], end: Tuple[int, int]) -> None:
+    def drag(
+        self,
+        start: Tuple[int, int],
+        end: Tuple[int, int],
+        duration: float = 0.4,
+        button: str = "left",
+    ) -> None:
+        """Press at ``start``, move to ``end`` over ``duration`` seconds, release.
+
+        A non-zero ``duration`` makes the drag smooth, which is what scrollbar
+        thumbs and other drag-sensitive widgets need to track the pointer.
+        """
         sx, sy = self._to_logical(start[0], start[1])
         ex, ey = self._to_logical(end[0], end[1])
         pyautogui.moveTo(sx, sy)
-        pyautogui.dragTo(ex, ey)
+        pyautogui.dragTo(ex, ey, duration=duration, button=button)
+
+    def long_press(
+        self, x: int, y: int, duration: float = 1.0, button: str = "left"
+    ) -> None:
+        """Hold the mouse button down at (x, y) for ``duration`` seconds."""
+        lx, ly = self._to_logical(x, y)
+        pyautogui.moveTo(lx, ly)
+        pyautogui.mouseDown(x=lx, y=ly, button=button)
+        try:
+            time.sleep(duration)
+        finally:
+            pyautogui.mouseUp(x=lx, y=ly, button=button)
 
     def scroll(self, x: int, y: int, clicks: int) -> None:
         lx, ly = self._to_logical(x, y)
         pyautogui.moveTo(lx, ly)
         pyautogui.scroll(clicks, lx, ly)
+
+    def scroll_current(self, clicks: int) -> None:
+        """Scroll at the current pointer position without moving it.
+
+        Used when no target is given; positive ``clicks`` scroll up, negative down.
+        """
+        pyautogui.scroll(clicks)
 
     def type_text(self, text: str, interval: float = 0.01) -> None:
         pyautogui.typewrite(text, interval=interval)

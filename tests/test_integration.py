@@ -12,6 +12,10 @@ class _EmptyOCR:
 def _patch_perception(monkeypatch, ocr=None, detector_elements=None):
     """Isolate the pipeline from real OCR/detector/window/screenshot."""
     monkeypatch.setattr(perception, "get_ocr_engine", lambda *a, **k: ocr or _EmptyOCR())
+    # Disable UIA augmentation: otherwise the real foreground window's native
+    # controls (scrollbar / min-max-close) get injected into this otherwise
+    # mocked pipeline, making element counts non-deterministic.
+    monkeypatch.setattr(perception.settings, "perception_uia_controls", False)
 
     class _Detector:
         def detect(self, image):

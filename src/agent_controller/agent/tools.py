@@ -396,12 +396,28 @@ class RestoreTool(Tool):
 
 class ClickTool(Tool):
     name = "click"
-    description = "点击屏幕上的目标元素或坐标。"
+    description = (
+        "点击屏幕上的目标元素或坐标。"
+        "双击传 clicks=2，连击传 clicks=3，右键传 button='right'，中键传 button='middle'。"
+        "窗口的最小化/最大化/关闭按钮在 markup 中显示为 wbtn_*，可直接点击。"
+    )
     inputs = {
         "target": {
             "type": "string",
             "description": "元素 ID、文本标签或 x,y 坐标",
-        }
+        },
+        "button": {
+            "type": "string",
+            "description": "鼠标键：left（默认）/right/middle",
+            "default": "left",
+            "nullable": True,
+        },
+        "clicks": {
+            "type": "integer",
+            "description": "点击次数：1（默认单击）/2（双击）/3（连击）",
+            "default": 1,
+            "nullable": True,
+        },
     }
     output_type = "string"
 
@@ -409,7 +425,7 @@ class ClickTool(Tool):
         super().__init__()
         self.executor = _EXECUTOR
 
-    def forward(self, target: str) -> str:
+    def forward(self, target: str, button: str = "left", clicks: int = 1) -> str:
         rep = get_screen_representation()
         resolved = rep.resolve(target)
         if resolved is None:
@@ -419,14 +435,17 @@ class ClickTool(Tool):
         cy = y + h // 2
 
         before = _capture_or_none() if settings.verify_actions else None
-        self.executor.click(cx, cy)
-        msg = f"Clicked target '{target}' at ({cx}, {cy})"
+        self.executor.click(cx, cy, button=button, clicks=clicks)
+        msg = f"Clicked target '{target}' at ({cx}, {cy}) [button={button}, clicks={clicks}]"
         outcome = "unverified"
         if settings.verify_actions:
             after = _capture_or_none()
             msg += "; " + describe_change(before, after)
             outcome = classify_change(before, after)
-        _record_step(TrajectoryStep(tool="click", target=target, coords=(cx, cy), outcome=outcome))
+        _record_step(TrajectoryStep(
+            tool="click", target=target, coords=(cx, cy),
+            button=button, clicks=clicks, outcome=outcome,
+        ))
         msg += _note_recovery(outcome)
         return msg
 
@@ -517,3 +536,175 @@ class LaunchAppTool(Tool):
         self.executor.launch_app(app_name)
         _record_step(TrajectoryStep(tool="launch_app", app_name=app_name))
         return f"Launched application '{app_name}'"
+
+
+def _resolve_center(rep, target: str):
+    """Resolve a reference to its center physical coords, or None if unresolved."""
+    resolved = rep.resolve(target)
+    if resolved is None:
+        return None
+    x, y, w, h = resolved.element.bbox
+    return (x + w // 2, y + h // 2)
+
+
+class DragTool(Tool):
+    name = "drag"
+    description = (
+        "从起点按下、平滑移动到终点后释放（拖动）。"
+        "拖动滚动条：start 传 scroll_* 元素 ID，end 传目标 x,y 坐标。"
+        "duration 控制拖动时长（秒），越大越平滑。"
+    )
+    inputs = {
+        "start": {
+            "type": "string",
+            "description": "起点：元素 ID、文本标签或 x,y 坐标",
+        },
+        "end": {
+            "type": "string",
+            "description": "终点：元素 ID、文本标签或 x,y 坐标",
+        },
+        "duration": {
+            "type": "number",
+            "description": "拖动时长（秒），默认 0.4",
+            "default": 0.4,
+            "nullable": True,
+        },
+        "button": {
+            "type": "string",
+            "description": "鼠标键：left（默认）/right/middle",
+            "default": "left",
+            "nullable": True,
+        },
+    }
+    output_type = "string"
+
+    def __init__(self):
+        super().__init__()
+        self.executor = _EXECUTOR
+
+    def forward(self, start: str, end: str, duration: float = 0.4, button: str = "left") -> str:
+        rep = get_screen_representation()
+        start_pt = _resolve_center(rep, start)
+        if start_pt is None:
+            return f"Error: could not resolve start '{start}'"
+        end_pt = _resolve_center(rep, end)
+        if end_pt is None:
+            return f"Error: could not resolve end '{end}'"
+
+        before = _capture_or_none() if settings.verify_actions else None
+        self.executor.drag(start_pt, end_pt, duration=duration, button=button)
+        msg = f"Dragged from '{start}' {start_pt} to '{end}' {end_pt} [button={button}]"
+        outcome = "unverified"
+        if settings.verify_actions:
+            after = _capture_or_none()
+            msg += "; " + describe_change(before, after)
+            outcome = classify_change(before, after)
+        _record_step(TrajectoryStep(
+            tool="drag", target=start, coords=start_pt,
+            end_target=end, end_coords=end_pt,
+            button=button, duration=duration, outcome=outcome,
+        ))
+        msg += _note_recovery(outcome)
+        return msg
+
+
+class ScrollTool(Tool):
+    name = "scroll"
+    description = (
+        "滚动鼠标滚轮。amount 为正向上滚、为负向下滚。"
+        "传 target 在该元素/坐标处滚动；不传则在当前指针位置滚动。"
+    )
+    inputs = {
+        "amount": {
+            "type": "integer",
+            "description": "滚动量（滚轮格数）：正=向上，负=向下",
+        },
+        "target": {
+            "type": "string",
+            "description": "滚动位置：元素 ID、文本标签或 x,y 坐标；留空则用当前指针位置",
+            "default": "",
+            "nullable": True,
+        },
+    }
+    output_type = "string"
+
+    def __init__(self):
+        super().__init__()
+        self.executor = _EXECUTOR
+
+    def forward(self, amount: int, target: str = "") -> str:
+        coords = None
+        if target:
+            rep = get_screen_representation()
+            coords = _resolve_center(rep, target)
+            if coords is None:
+                return f"Error: could not resolve target '{target}'"
+
+        before = _capture_or_none() if settings.verify_actions else None
+        if coords is None:
+            self.executor.scroll_current(amount)
+            where = "current pointer"
+        else:
+            self.executor.scroll(coords[0], coords[1], amount)
+            where = f"'{target}' {coords}"
+        msg = f"Scrolled {amount} at {where}"
+        outcome = "unverified"
+        if settings.verify_actions:
+            after = _capture_or_none()
+            msg += "; " + describe_change(before, after)
+            outcome = classify_change(before, after)
+        _record_step(TrajectoryStep(
+            tool="scroll", target=target or None, coords=coords,
+            amount=amount, outcome=outcome,
+        ))
+        msg += _note_recovery(outcome)
+        return msg
+
+
+class LongPressTool(Tool):
+    name = "long_press"
+    description = "在目标元素或坐标处长按鼠标（按住一段时间后释放）。duration 为按住秒数。"
+    inputs = {
+        "target": {
+            "type": "string",
+            "description": "元素 ID、文本标签或 x,y 坐标",
+        },
+        "duration": {
+            "type": "number",
+            "description": "按住时长（秒），默认 1.0",
+            "default": 1.0,
+            "nullable": True,
+        },
+        "button": {
+            "type": "string",
+            "description": "鼠标键：left（默认）/right/middle",
+            "default": "left",
+            "nullable": True,
+        },
+    }
+    output_type = "string"
+
+    def __init__(self):
+        super().__init__()
+        self.executor = _EXECUTOR
+
+    def forward(self, target: str, duration: float = 1.0, button: str = "left") -> str:
+        rep = get_screen_representation()
+        coords = _resolve_center(rep, target)
+        if coords is None:
+            return f"Error: could not resolve target '{target}'"
+
+        before = _capture_or_none() if settings.verify_actions else None
+        self.executor.long_press(coords[0], coords[1], duration=duration, button=button)
+        msg = f"Long-pressed '{target}' {coords} for {duration}s [button={button}]"
+        outcome = "unverified"
+        if settings.verify_actions:
+            after = _capture_or_none()
+            msg += "; " + describe_change(before, after)
+            outcome = classify_change(before, after)
+        _record_step(TrajectoryStep(
+            tool="long_press", target=target, coords=coords,
+            button=button, duration=duration, outcome=outcome,
+        ))
+        msg += _note_recovery(outcome)
+        return msg

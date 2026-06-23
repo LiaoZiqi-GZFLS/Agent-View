@@ -20,13 +20,16 @@ from agent_controller.agent.tools import (
     CodeTool,
     CompactTool,
     ContextTool,
+    DragTool,
     InitTool,
     LaunchAppTool,
+    LongPressTool,
     PressTool,
     RecallTool,
     RestoreTool,
     RunTestsTool,
     ReadFileTool,
+    ScrollTool,
     ShellTool,
     SkillTool,
     ScreenshotTool,
@@ -45,7 +48,23 @@ from agent_controller.skills.builtin.init_skill import InitSkill
 
 INSTRUCTIONS = """你是一名桌面与代码操控助手。你可以通过截图观察屏幕，并通过鼠标、键盘操作电脑；也可以执行代码、读写文件、运行测试。
 
-新增能力：
+鼠标动作（覆盖所有常见操作）：
+- click(target, button?, clicks?): 单击。双击传 clicks=2，连击传 clicks=3；右键传 button='right'，中键传 button='middle'。
+- drag(start, end, duration?, button?): 从起点按下平滑拖到终点。拖动滚动条：start 传 scroll_* 元素 ID，end 传目标 x,y 坐标。
+- scroll(amount, target?): 滚动滚轮，amount 正=向上、负=向下；传 target 在该处滚动，不传则在当前指针处滚动。
+- long_press(target, duration?, button?): 长按（按住一段时间后释放）。
+
+屏幕标记中的原生控件（Windows 下由 UIA 注入，可直接引用）：
+- wbtn_*：窗口的最小化/最大化/还原/关闭按钮，文本为 Minimize/Maximize/Restore/Close，可直接 click。
+- scroll_*：滚动条，可用 drag(scroll_1, "x,y") 精确拖动，或先 click 再 scroll。
+- sld_*：滑块（slider），可 click 或 drag。
+
+辅助确认（顾问式，按操作对象自行决定是否使用）：
+- 浏览器内的目标：可先用 playwright skill 确认/定位元素，提高可靠性。
+- 原生窗口控件：可用 uia(tool='uia_dump_tree') 确认控件是否存在及其位置，必要时用 uia 的点击工具做高可靠调用。
+- 这些只是确认手段，最终仍以视觉标记 + 上述鼠标动作执行；不确定时再用，不要每步都调用。
+
+其他能力：
 - code(code): 执行 Python 代码片段
 - shell(command): 执行终端命令
 - read_file(path): 读取文件
@@ -61,7 +80,7 @@ INSTRUCTIONS = """你是一名桌面与代码操控助手。你可以通过截�
 
 工作流程：
 1. 开始任务前，先调用 recall(task) 查看是否有相似历史任务的成功路径，有则参考、无则正常进行。
-2. 桌面操作：screenshot → click/type/press；代码任务：read_file → code/shell → run_tests → write_file。
+2. 桌面操作：screenshot → click/drag/scroll/long_press/type/press；代码任务：read_file → code/shell → run_tests → write_file。
 3. 复杂开发任务可调用 skill("writing_plans") / skill("subagent_driven_development") 等编排。
 4. 完成一个稳定阶段（如已打开目标应用、已进入目标页面）后，调用 checkpoint('阶段名') 记录安全点。
 5. 若收到「连续无变化」提示或发现卡住，调用 restore() 取回最近安全点与当前屏幕对照，重新决策后重做该阶段。
@@ -100,6 +119,9 @@ def create_agent() -> CodeAgent:
         ClickTool(),
         TypeTool(),
         PressTool(),
+        DragTool(),
+        ScrollTool(),
+        LongPressTool(),
         LaunchAppTool(),
         CheckpointTool(),
         RestoreTool(),

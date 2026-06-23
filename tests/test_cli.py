@@ -10,6 +10,14 @@ def test_create_agent_has_desktop_tools():
         assert name in tool_names
 
 
+def test_create_agent_has_extended_action_tools():
+    agent = create_agent()
+    names = set(agent.tools.keys())
+    assert "drag" in names
+    assert "scroll" in names
+    assert "long_press" in names
+
+
 def test_create_agent_has_recall_tool():
     agent = create_agent()
     assert "recall" in set(agent.tools.keys())

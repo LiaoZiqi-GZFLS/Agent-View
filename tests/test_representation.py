@@ -51,11 +51,34 @@ def test_registry_get_by_text_substring_fallback():
 
 def test_registry_unknown_type_prefix():
     elements = [
-        UIElement(type="slider", bbox=(0, 0, 10, 10), confidence=0.9, text="vol"),
+        UIElement(type="totally_unknown", bbox=(0, 0, 10, 10), confidence=0.9, text="x"),
     ]
     registry = ElementRegistry()
     marked = registry.assign_ids(elements)
     assert marked[0].element_id == "el_1"
+
+
+def test_registry_native_control_prefixes():
+    elements = [
+        UIElement(type="scrollbar", bbox=(0, 0, 10, 100), confidence=0.99, text=""),
+        UIElement(type="window_button", bbox=(0, 200, 10, 10), confidence=0.99, text="Close"),
+        UIElement(type="slider", bbox=(0, 400, 10, 10), confidence=0.99, text="vol"),
+    ]
+    registry = ElementRegistry()
+    ids = {m.element.type: m.element_id for m in registry.assign_ids(elements)}
+    assert ids["scrollbar"] == "scroll_1"
+    assert ids["window_button"] == "wbtn_1"
+    assert ids["slider"] == "sld_1"
+
+
+def test_resolve_window_button_by_text():
+    elements = [
+        UIElement(type="window_button", bbox=(0, 0, 10, 10), confidence=0.99, text="Close"),
+    ]
+    rep = ScreenRepresentation(elements)
+    resolved = rep.resolve("Close")
+    assert resolved is not None
+    assert resolved.element.type == "window_button"
 
 
 def test_formatter_outputs_markup():

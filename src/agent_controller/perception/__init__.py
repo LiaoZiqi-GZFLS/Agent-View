@@ -76,6 +76,19 @@ def get_screen_representation() -> ScreenRepresentation:
             )
         )
 
+    # Augment with native UIA controls (scrollbars, window buttons, sliders)
+    # that the visual path misses. Best-effort and Windows-only: a non-Windows
+    # host or any error yields no extra elements and never breaks the screenshot.
+    if settings.perception_uia_controls:
+        try:
+            from agent_controller.perception.uia_controls import (
+                enumerate_window_controls,
+            )
+
+            all_elements.extend(enumerate_window_controls())
+        except Exception:  # noqa: BLE001 - augmentation is best-effort
+            pass
+
     deduped = deduplicate_elements(all_elements)
 
     try:

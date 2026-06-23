@@ -22,6 +22,13 @@ class TrajectoryStep:
     command: Optional[str] = None               # for "shell"
     path: Optional[str] = None                  # for "read_file" / "write_file"
     name: Optional[str] = None                  # for "skill"
+    # extended action extensions (replay hints; unused in v1)
+    end_target: Optional[str] = None            # for "drag" — destination reference
+    end_coords: Optional[Tuple[int, int]] = None  # for "drag" — resolved destination point
+    button: Optional[str] = None                # for "click" — "left"/"right"/"middle"
+    clicks: Optional[int] = None                # for "click" — 1/2/3
+    amount: Optional[int] = None                # for "scroll" — wheel notches (+up/-down)
+    duration: Optional[float] = None            # for "long_press"/"drag" — seconds
 
     def to_dict(self) -> dict:
         return {
@@ -36,11 +43,18 @@ class TrajectoryStep:
             "command": self.command,
             "path": self.path,
             "name": self.name,
+            "end_target": self.end_target,
+            "end_coords": list(self.end_coords) if self.end_coords is not None else None,
+            "button": self.button,
+            "clicks": self.clicks,
+            "amount": self.amount,
+            "duration": self.duration,
         }
 
     @classmethod
     def from_dict(cls, d: dict) -> "TrajectoryStep":
         coords = d.get("coords")
+        end_coords = d.get("end_coords")
         return cls(
             tool=d["tool"],
             target=d.get("target"),
@@ -53,6 +67,12 @@ class TrajectoryStep:
             command=d.get("command"),
             path=d.get("path"),
             name=d.get("name"),
+            end_target=d.get("end_target"),
+            end_coords=tuple(end_coords) if end_coords is not None else None,
+            button=d.get("button"),
+            clicks=d.get("clicks"),
+            amount=d.get("amount"),
+            duration=d.get("duration"),
         )
 
 

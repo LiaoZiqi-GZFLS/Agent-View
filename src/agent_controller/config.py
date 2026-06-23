@@ -23,6 +23,10 @@ class Settings(BaseSettings):
     # Detection
     detector_backend: Literal["mock", "opencv", "omniparser"] = "opencv"
 
+    # UIA-augmented perception (inject native scrollbar/window-button/slider
+    # controls into the screen markup; Windows-only, best-effort, no-op elsewhere)
+    perception_uia_controls: bool = True
+
     # OCR
     ocr_backend: Literal["easyocr", "paddleocr"] = "easyocr"
 

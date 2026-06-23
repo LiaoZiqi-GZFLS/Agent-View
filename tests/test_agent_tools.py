@@ -4,6 +4,9 @@ from agent_controller.agent.tools import (
     ClickTool,
     TypeTool,
     PressTool,
+    DragTool,
+    ScrollTool,
+    LongPressTool,
     LaunchAppTool,
     RecallTool,
     CheckpointTool,
@@ -381,3 +384,137 @@ def test_recall_tool_uses_recent_strategy_when_configured(tmp_path):
             )
             result = RecallTool().forward("打开计算器")
             assert "打开计算器" in result
+
+
+# --- Extended action tools: Click params, Drag, Scroll, LongPress ----------
+
+def test_drag_scroll_longpress_tool_names():
+    assert DragTool().name == "drag"
+    assert ScrollTool().name == "scroll"
+    assert LongPressTool().name == "long_press"
+
+
+def test_click_passes_button_and_clicks_to_executor():
+    tool = ClickTool()
+    with patch.object(tool, "executor") as ex, \
+         patch("agent_controller.agent.tools.get_screen_representation", _fake_rep), \
+         patch("agent_controller.agent.tools.settings") as st:
+        st.verify_actions = False
+        tool.forward("btn_1", button="right", clicks=2)
+    ex.click.assert_called_once_with(20, 20, button="right", clicks=2)
+
+
+def test_click_records_button_and_clicks():
+    tool = ClickTool()
+    rec = TrajectoryRecorder(task="t", app="")
+    set_current_recorder(rec)
+    try:
+        with patch.object(tool, "executor"), \
+             patch("agent_controller.agent.tools.get_screen_representation", _fake_rep), \
+             patch("agent_controller.agent.tools.settings") as st:
+            st.verify_actions = False
+            tool.forward("btn_1", button="middle", clicks=3)
+    finally:
+        clear_current_recorder()
+    step = rec.steps[0]
+    assert step.button == "middle"
+    assert step.clicks == 3
+
+
+def test_drag_resolves_both_ends_and_calls_executor():
+    tool = DragTool()
+    with patch.object(tool, "executor") as ex, \
+         patch("agent_controller.agent.tools.get_screen_representation", _fake_rep), \
+         patch("agent_controller.agent.tools.settings") as st:
+        st.verify_actions = False
+        result = tool.forward("scroll_1", "100,200", duration=0.6, button="left")
+    ex.drag.assert_called_once_with((20, 20), (20, 20), duration=0.6, button="left")
+    assert "Dragged" in result
+
+
+def test_drag_records_step_with_end_fields():
+    tool = DragTool()
+    rec = TrajectoryRecorder(task="t", app="")
+    set_current_recorder(rec)
+    try:
+        with patch.object(tool, "executor"), \
+             patch("agent_controller.agent.tools.get_screen_representation", _fake_rep), \
+             patch("agent_controller.agent.tools.settings") as st:
+            st.verify_actions = False
+            tool.forward("scroll_1", "100,200", duration=0.6)
+    finally:
+        clear_current_recorder()
+    step = rec.steps[0]
+    assert step.tool == "drag"
+    assert step.target == "scroll_1"
+    assert step.coords == (20, 20)
+    assert step.end_target == "100,200"
+    assert step.end_coords == (20, 20)
+    assert step.duration == 0.6
+
+
+def test_drag_unresolved_start_returns_error():
+    tool = DragTool()
+    rep = MagicMock()
+    rep.resolve.return_value = None
+    with patch("agent_controller.agent.tools.get_screen_representation", lambda: rep), \
+         patch("agent_controller.agent.tools.settings") as st:
+        st.verify_actions = False
+        out = tool.forward("nope", "1,2")
+    assert "could not resolve start" in out
+
+
+def test_scroll_with_target_uses_scroll():
+    tool = ScrollTool()
+    with patch.object(tool, "executor") as ex, \
+         patch("agent_controller.agent.tools.get_screen_representation", _fake_rep), \
+         patch("agent_controller.agent.tools.settings") as st:
+        st.verify_actions = False
+        tool.forward(-3, target="btn_1")
+    ex.scroll.assert_called_once_with(20, 20, -3)
+    ex.scroll_current.assert_not_called()
+
+
+def test_scroll_without_target_uses_scroll_current():
+    tool = ScrollTool()
+    with patch.object(tool, "executor") as ex, \
+         patch("agent_controller.agent.tools.settings") as st:
+        st.verify_actions = False
+        tool.forward(5)
+    ex.scroll_current.assert_called_once_with(5)
+    ex.scroll.assert_not_called()
+
+
+def test_scroll_records_amount():
+    tool = ScrollTool()
+    rec = TrajectoryRecorder(task="t", app="")
+    set_current_recorder(rec)
+    try:
+        with patch.object(tool, "executor"), \
+             patch("agent_controller.agent.tools.settings") as st:
+            st.verify_actions = False
+            tool.forward(-2)
+    finally:
+        clear_current_recorder()
+    step = rec.steps[0]
+    assert step.tool == "scroll"
+    assert step.amount == -2
+    assert step.target is None
+
+
+def test_long_press_calls_executor_and_records():
+    tool = LongPressTool()
+    rec = TrajectoryRecorder(task="t", app="")
+    set_current_recorder(rec)
+    try:
+        with patch.object(tool, "executor") as ex, \
+             patch("agent_controller.agent.tools.get_screen_representation", _fake_rep), \
+             patch("agent_controller.agent.tools.settings") as st:
+            st.verify_actions = False
+            tool.forward("btn_1", duration=1.5, button="left")
+    finally:
+        clear_current_recorder()
+    ex.long_press.assert_called_once_with(20, 20, duration=1.5, button="left")
+    step = rec.steps[0]
+    assert step.tool == "long_press"
+    assert step.duration == 1.5

@@ -49,6 +49,9 @@ class ElementRegistry:
             "icon": "icon",
             "image": "img",
             "checkbox": "chk",
+            "scrollbar": "scroll",
+            "window_button": "wbtn",
+            "slider": "sld",
         }
         return mapping.get(element_type, "el")
 
