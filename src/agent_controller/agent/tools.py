@@ -21,6 +21,9 @@ from agent_controller.perception import (
 from agent_controller.code.sandbox import CodeSandbox
 from agent_controller.code.files import CodeFiles
 from agent_controller.code.tests import CodeTests
+from agent_controller.skills.builtin.compact_skill import CompactSkill
+from agent_controller.skills.builtin.context_skill import ContextSkill
+from agent_controller.skills.builtin.init_skill import InitSkill
 from agent_controller.skills.registry import SkillRegistry
 
 # Shared executor instance: actions are stateless w.r.t. each other, and a
@@ -236,6 +239,63 @@ class SkillTool(Tool):
         msg = result.output if result.success else f"Error: {result.output}"
         _record_step(TrajectoryStep(tool="skill", name=name))
         return msg
+
+
+class InitTool(Tool):
+    name = "init"
+    description = (
+        "Analyze the current codebase and generate or refresh CONTROLLER.md. "
+        "If CONTROLLER.md already exists, detects recent changes and uses the "
+        "configured LLM to decide whether the document needs incremental improvement."
+    )
+    inputs = {
+        "output_path": {
+            "type": "string",
+            "description": "Path for the generated CONTROLLER.md file",
+            "default": "CONTROLLER.md",
+            "nullable": True,
+        },
+        "overwrite": {
+            "type": "boolean",
+            "description": "If true, regenerate from scratch instead of incrementally improving",
+            "default": False,
+            "nullable": True,
+        },
+    }
+    output_type = "string"
+
+    def forward(self, output_path: str = "CONTROLLER.md", overwrite: bool = False) -> str:
+        result = InitSkill().run({"output_path": output_path, "overwrite": overwrite})
+        return result.output if result.success else f"Error: {result.output}"
+
+
+class CompactTool(Tool):
+    name = "compact"
+    description = "Summarize the current session's action history to reduce token usage."
+    inputs = {
+        "keep_recent": {
+            "type": "integer",
+            "description": "Number of most recent steps to preserve uncompressed",
+            "default": 0,
+            "nullable": True,
+        },
+    }
+    output_type = "string"
+
+    def forward(self, keep_recent: int = 0) -> str:
+        result = CompactSkill().run({"keep_recent": keep_recent})
+        return result.output if result.success else f"Error: {result.output}"
+
+
+class ContextTool(Tool):
+    name = "context"
+    description = "Show current context usage, loaded skills, and active configuration."
+    inputs = {}
+    output_type = "string"
+
+    def forward(self) -> str:
+        result = ContextSkill().run({})
+        return result.output if result.success else f"Error: {result.output}"
 
 
 class ScreenshotTool(Tool):

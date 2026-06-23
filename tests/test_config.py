@@ -90,3 +90,33 @@ def test_code_and_skill_env_overrides(monkeypatch):
     assert s.skill_enabled is False
     assert s.skill_paths == "/tmp/skills"
     assert s.skill_default_timeout == 300
+
+
+def test_mcp_defaults():
+    s = Settings()
+    assert s.mcp_playwright_enabled is True
+    assert s.mcp_uia_enabled is True
+    assert s.mcp_host_enabled is False
+
+
+def test_mcp_env_overrides(monkeypatch):
+    monkeypatch.setenv("MCP_PLAYWRIGHT_ENABLED", "false")
+    monkeypatch.setenv("MCP_UIA_ENABLED", "false")
+    monkeypatch.setenv("MCP_HOST_ENABLED", "true")
+    from agent_controller.config import Settings
+    s = Settings()
+    assert s.mcp_playwright_enabled is False
+    assert s.mcp_uia_enabled is False
+    assert s.mcp_host_enabled is True
+
+
+def test_mcp_context7_default():
+    s = Settings()
+    assert s.mcp_context7_enabled is True
+
+
+def test_mcp_context7_env_override(monkeypatch):
+    monkeypatch.setenv("MCP_CONTEXT7_ENABLED", "false")
+    from agent_controller.config import Settings
+    s = Settings()
+    assert s.mcp_context7_enabled is False

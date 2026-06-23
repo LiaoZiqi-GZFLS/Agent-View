@@ -54,6 +54,12 @@ class Settings(BaseSettings):
     skill_paths: str = ""
     skill_default_timeout: int = 600
 
+    # Built-in MCP servers
+    mcp_playwright_enabled: bool = True
+    mcp_uia_enabled: bool = True
+    mcp_context7_enabled: bool = True
+    mcp_host_enabled: bool = False
+
     # Logging
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
 
