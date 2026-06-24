@@ -27,6 +27,12 @@ class Settings(BaseSettings):
     # controls into the screen markup; Windows-only, best-effort, no-op elsewhere)
     perception_uia_controls: bool = True
 
+    # UIA state injection: broaden the above enumeration to stateful controls
+    # (checkbox/radio/edit/combobox) and attach each control's UIA pattern state
+    # (checked / value="…" / scroll % / slider value / expand-collapse) to the
+    # markup. Windows-only, best-effort; off => the 3-control path above, no state.
+    perception_uia_state: bool = True
+
     # OCR
     ocr_backend: Literal["paddleocr", "easyocr"] = "paddleocr"
 

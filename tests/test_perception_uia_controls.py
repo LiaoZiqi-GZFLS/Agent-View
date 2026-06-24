@@ -13,6 +13,7 @@ from agent_controller.perception.uia_controls import (
     _classify,
     _normalize_window_button,
     _rect_to_bbox,
+    _read_state,
     enumerate_window_controls,
 )
 
@@ -104,6 +105,111 @@ def test_classify_other_control_skipped():
     assert _classify("TextControl", "hello") is None
 
 
+# --- _classify with_state (stateful controls, gated) ------------------------
+
+def test_classify_stateful_controls_with_state():
+    assert _classify("CheckBoxControl", "记住我", with_state=True) == ("checkbox", "记住我")
+    assert _classify("RadioButtonControl", "选项A", with_state=True) == ("radio", "选项A")
+    assert _classify("EditControl", "搜索", with_state=True) == ("input", "搜索")
+    assert _classify("ComboBoxControl", "排序方式", with_state=True) == ("combobox", "排序方式")
+
+
+def test_classify_stateful_controls_skipped_without_state():
+    # Gating: default (with_state=False) keeps today's lean 3-control set.
+    assert _classify("CheckBoxControl", "记住我") is None
+    assert _classify("RadioButtonControl", "选项A") is None
+    assert _classify("EditControl", "搜索") is None
+    assert _classify("ComboBoxControl", "排序方式") is None
+
+
+# --- _read_state ------------------------------------------------------------
+
+class _Pattern:
+    """A fake UIA pattern object exposing arbitrary attributes."""
+
+    def __init__(self, **attrs):
+        for k, v in attrs.items():
+            setattr(self, k, v)
+
+
+def _node_with_pattern(getter_name, pattern):
+    node = _FakeNode("X", "", (0, 0, 10, 10))
+    setattr(node, getter_name, lambda: pattern)
+    return node
+
+
+def test_read_state_checkbox_toggle():
+    on = _node_with_pattern("GetTogglePattern", _Pattern(ToggleState=1))
+    off = _node_with_pattern("GetTogglePattern", _Pattern(ToggleState=0))
+    ind = _node_with_pattern("GetTogglePattern", _Pattern(ToggleState=2))
+    assert _read_state(on, "checkbox", True) == "checked"
+    assert _read_state(off, "checkbox", True) == "unchecked"
+    assert _read_state(ind, "checkbox", True) == "indeterminate"
+
+
+def test_read_state_radio_selection():
+    sel = _node_with_pattern("GetSelectionItemPattern", _Pattern(IsSelected=True))
+    uns = _node_with_pattern("GetSelectionItemPattern", _Pattern(IsSelected=False))
+    assert _read_state(sel, "radio", True) == "selected"
+    assert _read_state(uns, "radio", True) == "unselected"
+
+
+def test_read_state_input_value():
+    node = _node_with_pattern("GetValuePattern", _Pattern(Value="hello"))
+    assert _read_state(node, "input", True) == 'value="hello"'
+    empty = _node_with_pattern("GetValuePattern", _Pattern(Value=""))
+    assert _read_state(empty, "input", True) == ""
+
+
+def test_read_state_input_value_truncated():
+    node = _node_with_pattern("GetValuePattern", _Pattern(Value="x" * 200))
+    state = _read_state(node, "input", True)
+    assert state.startswith('value="' + "x" * 60)
+    assert state.endswith('…"')
+
+
+def test_read_state_input_value_via_method():
+    # ValuePattern.CurrentValue() (method form) instead of .Value property.
+    node = _node_with_pattern("GetValuePattern", _Pattern(CurrentValue=lambda: "world"))
+    assert _read_state(node, "input", True) == 'value="world"'
+
+
+def test_read_state_combobox_value_and_expand():
+    pattern_node = _FakeNode("ComboBoxControl", "排序", (0, 0, 10, 10))
+    pattern_node.GetValuePattern = lambda: _Pattern(Value="名称")
+    pattern_node.GetExpandCollapsePattern = lambda: _Pattern(ExpandCollapseState=0)
+    assert _read_state(pattern_node, "combobox", True) == 'value="名称"; collapsed'
+
+
+def test_read_state_slider_range():
+    node = _node_with_pattern(
+        "GetRangeValuePattern", _Pattern(Value=30, Minimum=0, Maximum=100)
+    )
+    assert _read_state(node, "slider", True) == "value=30 (0-100)"
+
+
+def test_read_state_scrollbar_percent():
+    node = _node_with_pattern(
+        "GetScrollPattern", _Pattern(VerticalScrollPercent=62.4)
+    )
+    assert _read_state(node, "scrollbar", True) == "v=62%"
+    # -1 is the UIA "no scroll" sentinel -> no state.
+    none = _node_with_pattern("GetScrollPattern", _Pattern(VerticalScrollPercent=-1))
+    assert _read_state(none, "scrollbar", True) == ""
+
+
+def test_read_state_off_when_disabled():
+    node = _node_with_pattern("GetTogglePattern", _Pattern(ToggleState=1))
+    assert _read_state(node, "checkbox", False) == ""
+
+
+def test_read_state_missing_pattern_is_empty():
+    # A node lacking the getter degrades to "" (best-effort).
+    bare = _FakeNode("CheckBoxControl", "x", (0, 0, 10, 10))
+    assert _read_state(bare, "checkbox", True) == ""
+
+
+
 def test_normalize_window_button_trailing_label_needs_space():
     # "Close Notepad" -> Close (space boundary); no false-positive without it.
     assert _normalize_window_button("Close Notepad") == "Close"
@@ -117,11 +223,12 @@ def test_enumerate_returns_empty_off_windows(monkeypatch):
 
 
 class _FakeNode:
-    def __init__(self, control_type, name, rect, children=None):
+    def __init__(self, control_type, name, rect, children=None, hwnd=0):
         self.ControlTypeName = control_type
         self.Name = name
         self.BoundingRectangle = rect
         self._children = children or []
+        self.NativeWindowHandle = hwnd
 
     def GetChildren(self):
         return self._children
@@ -168,3 +275,55 @@ def test_enumerate_empty_when_no_foreground(monkeypatch):
     monkeypatch.setitem(sys.modules, "uiautomation", fake)
     monkeypatch.setattr(uia_controls.sys, "platform", "win32")
     assert enumerate_window_controls(scale=1.0) == []
+
+
+from agent_controller.config import settings as real_settings
+
+
+def test_enumerate_uses_per_window_scale_when_configured(monkeypatch):
+    scrollbar = _FakeNode("ScrollBarControl", "V", (10, 20, 30, 220), hwnd=42)
+    root = _FakeNode("WindowControl", "App", (0, 0, 400, 600), children=[scrollbar], hwnd=42)
+    _install_fake_uiautomation(monkeypatch, root)
+    monkeypatch.setattr(real_settings, "action_per_monitor_dpi", True)
+
+    import agent_controller.action.scaling as scaling
+
+    original = scaling._scale_for_window
+    calls = []
+
+    def fake_scale_for_window(hwnd):
+        calls.append(hwnd)
+        return 2.0
+
+    monkeypatch.setattr(scaling, "_scale_for_window", fake_scale_for_window)
+
+    elements = enumerate_window_controls()
+    sb = next(e for e in elements if e.type == "scrollbar")
+    assert sb.bbox == (20, 40, 40, 400)
+    assert calls == [42]
+
+    monkeypatch.setattr(scaling, "_scale_for_window", original)
+
+
+def test_enumerate_with_state_attaches_state(monkeypatch):
+    checkbox = _FakeNode("CheckBoxControl", "记住我", (10, 10, 30, 30))
+    checkbox.GetTogglePattern = lambda: _Pattern(ToggleState=0)
+    root = _FakeNode("WindowControl", "App", (0, 0, 400, 600), children=[checkbox])
+    _install_fake_uiautomation(monkeypatch, root)
+
+    elements = enumerate_window_controls(scale=1.0, with_state=True)
+    chk = next(e for e in elements if e.type == "checkbox")
+    assert chk.text == "记住我"
+    assert chk.state == "unchecked"
+
+
+def test_enumerate_without_state_skips_stateful_controls(monkeypatch):
+    checkbox = _FakeNode("CheckBoxControl", "记住我", (10, 10, 30, 30))
+    checkbox.GetTogglePattern = lambda: _Pattern(ToggleState=0)
+    root = _FakeNode("WindowControl", "App", (0, 0, 400, 600), children=[checkbox])
+    _install_fake_uiautomation(monkeypatch, root)
+
+    # with_state off: checkbox is not a default-set control, so not emitted.
+    elements = enumerate_window_controls(scale=1.0, with_state=False)
+    assert all(e.type != "checkbox" for e in elements)
+

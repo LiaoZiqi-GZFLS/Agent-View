@@ -71,6 +71,39 @@ def test_registry_native_control_prefixes():
     assert ids["slider"] == "sld_1"
 
 
+def test_registry_stateful_control_prefixes():
+    elements = [
+        UIElement(type="radio", bbox=(0, 0, 10, 10), confidence=0.99, text="A"),
+        UIElement(type="combobox", bbox=(0, 40, 10, 10), confidence=0.99, text="Sort"),
+    ]
+    registry = ElementRegistry()
+    ids = {m.element.type: m.element_id for m in registry.assign_ids(elements)}
+    assert ids["radio"] == "radio_1"
+    assert ids["combobox"] == "combo_1"
+
+
+def test_formatter_renders_state_between_text_and_coords():
+    elements = [
+        UIElement(
+            type="checkbox", bbox=(10, 10, 20, 20), confidence=0.99,
+            text="记住我", state="unchecked",
+        ),
+    ]
+    rep = ScreenRepresentation(elements)
+    markup = rep.to_markup()
+    line = markup.splitlines()[0]
+    assert '"记住我" [unchecked] at (' in line
+
+
+def test_formatter_omits_empty_state():
+    elements = [
+        UIElement(type="button", bbox=(10, 10, 50, 20), confidence=0.9, text="OK"),
+    ]
+    rep = ScreenRepresentation(elements)
+    markup = rep.to_markup()
+    assert "[]" not in markup
+
+
 def test_resolve_window_button_by_text():
     elements = [
         UIElement(type="window_button", bbox=(0, 0, 10, 10), confidence=0.99, text="Close"),

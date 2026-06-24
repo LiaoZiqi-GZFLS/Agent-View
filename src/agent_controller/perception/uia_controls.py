@@ -92,13 +92,15 @@ def _rect_to_bbox(rect, scale: float) -> Optional[Tuple[int, int, int, int]]:
     )
 
 
-def _classify(control_type: str, name: str) -> Optional[Tuple[str, str]]:
+def _classify(control_type: str, name: str, with_state: bool = False) -> Optional[Tuple[str, str]]:
     """Map a UIA control to an (element_type, text) pair, or None to skip.
 
-    Only the controls the visual path struggles with are kept: scrollbars,
-    titlebar window buttons, and sliders. ``uiautomation`` reports control
-    types with a trailing ``Control`` (e.g. ``ScrollBarControl``), so we strip
-    that suffix before comparing.
+    The default set is the controls the *visual* path struggles with: scrollbars,
+    titlebar window buttons, and sliders. When ``with_state`` is true we also
+    recognize the discrete interactive controls whose *state* the visual path
+    cannot read (checkbox / radio / edit / combobox) so ``_read_state`` can
+    attach it. ``uiautomation`` reports control types with a trailing
+    ``Control`` (e.g. ``ScrollBarControl``), so we strip that suffix first.
     """
     if control_type.endswith("Control"):
         control_type = control_type[: -len("Control")]
@@ -110,23 +112,200 @@ def _classify(control_type: str, name: str) -> Optional[Tuple[str, str]]:
         label = _normalize_window_button(name)
         if label is not None:
             return ("window_button", label)
+    if with_state:
+        if control_type == "CheckBox":
+            return ("checkbox", name or "")
+        if control_type == "RadioButton":
+            return ("radio", name or "")
+        if control_type == "Edit":
+            return ("input", name or "")
+        if control_type == "ComboBox":
+            return ("combobox", name or "")
     return None
 
 
+# --- UIA pattern state reads ------------------------------------------------
+# All best-effort: a missing getter, an unsupported pattern, or any access
+# error yields "". Value access is ambiguous in the ``uiautomation`` API
+# (property ``.Value`` vs method ``.CurrentValue()``), so ``_read_attr`` tries
+# property-then-method, mirroring ``uia_server.py::_is_actionable``.
+
+_VALUE_MAXLEN = 60
+
+
+def _get_pattern(node, getter_name: str):
+    """Call ``node.<getter_name>()`` defensively; return the pattern or None."""
+    getter = getattr(node, getter_name, None)
+    if getter is None:
+        return None
+    try:
+        return getter()
+    except Exception:  # noqa: BLE001 - pattern unsupported / access error
+        return None
+
+
+def _read_attr(obj, *names):
+    """Read the first present attribute, calling it if it's a method.
+
+    A value of ``0`` / ``""`` / ``False`` is returned as-is (valid state); only
+    a missing attribute or an access/call error is skipped.
+    """
+    for name in names:
+        try:
+            attr = getattr(obj, name)
+        except Exception:  # noqa: BLE001
+            continue
+        if attr is None:
+            continue
+        if callable(attr):
+            try:
+                attr = attr()
+            except Exception:  # noqa: BLE001
+                continue
+        if attr is None:
+            continue
+        return attr
+    return None
+
+
+def _fmt_num(n) -> str:
+    """Render a number as an int when integral, else compactly."""
+    try:
+        f = float(n)
+    except (TypeError, ValueError):
+        return str(n)
+    return str(int(f)) if f.is_integer() else f"{f:g}"
+
+
+def _toggle_state(node) -> str:
+    pattern = _get_pattern(node, "GetTogglePattern")
+    if pattern is None:
+        return ""
+    val = _read_attr(pattern, "ToggleState", "CurrentToggleState")
+    if val is None:
+        return ""
+    try:
+        iv = int(val)
+    except (TypeError, ValueError):
+        return ""
+    return {0: "unchecked", 1: "checked", 2: "indeterminate"}.get(iv, "")
+
+
+def _selection_state(node) -> str:
+    pattern = _get_pattern(node, "GetSelectionItemPattern")
+    if pattern is None:
+        return ""
+    val = _read_attr(pattern, "IsSelected", "CurrentIsSelected")
+    if val is None:
+        return ""
+    return "selected" if val else "unselected"
+
+
+def _value_text(node) -> str:
+    pattern = _get_pattern(node, "GetValuePattern")
+    if pattern is None:
+        return ""
+    val = _read_attr(pattern, "Value", "CurrentValue")
+    if val is None:
+        return ""
+    text = str(val)
+    if not text:
+        return ""
+    if len(text) > _VALUE_MAXLEN:
+        text = text[:_VALUE_MAXLEN] + "…"
+    return f'value="{text}"'
+
+
+def _expand_state(node) -> str:
+    pattern = _get_pattern(node, "GetExpandCollapsePattern")
+    if pattern is None:
+        return ""
+    val = _read_attr(pattern, "ExpandCollapseState", "CurrentExpandCollapseState")
+    if val is None:
+        return ""
+    try:
+        iv = int(val)
+    except (TypeError, ValueError):
+        return ""
+    # 3 == LeafNode -> no meaningful expand state.
+    return {0: "collapsed", 1: "expanded", 2: "partially-expanded"}.get(iv, "")
+
+
+def _combo_state(node) -> str:
+    parts = [p for p in (_value_text(node), _expand_state(node)) if p]
+    return "; ".join(parts)
+
+
+def _range_state(node) -> str:
+    pattern = _get_pattern(node, "GetRangeValuePattern")
+    if pattern is None:
+        return ""
+    val = _read_attr(pattern, "Value", "CurrentValue")
+    if val is None:
+        return ""
+    out = f"value={_fmt_num(val)}"
+    lo = _read_attr(pattern, "Minimum", "CurrentMinimum")
+    hi = _read_attr(pattern, "Maximum", "CurrentMaximum")
+    if lo is not None and hi is not None:
+        out += f" ({_fmt_num(lo)}-{_fmt_num(hi)})"
+    return out
+
+
+def _scroll_state(node) -> str:
+    pattern = _get_pattern(node, "GetScrollPattern")
+    if pattern is None:
+        return ""
+    val = _read_attr(pattern, "VerticalScrollPercent", "CurrentVerticalScrollPercent")
+    if val is None:
+        return ""
+    try:
+        pct = float(val)
+    except (TypeError, ValueError):
+        return ""
+    if pct < 0:  # UIA "no scroll" sentinel (-1)
+        return ""
+    return f"v={round(pct)}%"
+
+
+def _read_state(node, element_type: str, with_state: bool) -> str:
+    """Return a short human-readable state string for ``node``, or "".
+
+    No-op (``""``) when ``with_state`` is off, so the default 3-control path is
+    byte-for-byte unchanged. Best-effort: any error degrades to "".
+    """
+    if not with_state:
+        return ""
+    try:
+        if element_type == "checkbox":
+            return _toggle_state(node)
+        if element_type == "radio":
+            return _selection_state(node)
+        if element_type == "input":
+            return _value_text(node)
+        if element_type == "combobox":
+            return _combo_state(node)
+        if element_type == "slider":
+            return _range_state(node)
+        if element_type == "scrollbar":
+            return _scroll_state(node)
+    except Exception:  # noqa: BLE001 - state is best-effort, never break perception
+        return ""
+    return ""
+
+
 def _iter_nodes(root):
-    """Yield (control_type, name, rect) for a capped walk of the UIA subtree."""
+    """Yield (node, depth) for a capped walk of the UIA subtree.
+
+    Yields the live control node so the caller can read both its identity
+    (``ControlTypeName`` / ``Name`` / ``BoundingRectangle``) and its pattern
+    state. Depth/node count are capped to keep the per-screenshot cost low.
+    """
     stack = [(root, 0)]
     seen = 0
     while stack and seen < _MAX_NODES:
         current, depth = stack.pop()
         seen += 1
-        try:
-            control_type = current.ControlTypeName
-            name = current.Name
-            rect = current.BoundingRectangle
-        except Exception:  # noqa: BLE001 - skip nodes that error on access
-            continue
-        yield control_type, name, rect
+        yield current, depth
         if depth < _MAX_DEPTH:
             try:
                 children = current.GetChildren()
@@ -136,8 +315,15 @@ def _iter_nodes(root):
                 stack.append((child, depth + 1))
 
 
-def enumerate_window_controls(scale: Optional[float] = None) -> List[UIElement]:
-    """Enumerate scrollbar / window-button / slider controls of the foreground window.
+def enumerate_window_controls(
+    scale: Optional[float] = None, with_state: Optional[bool] = None
+) -> List[UIElement]:
+    """Enumerate native controls of the foreground window as UIElements.
+
+    The default set is scrollbar / window-button / slider. When ``with_state``
+    is on, also enumerate the discrete stateful controls (checkbox / radio /
+    edit / combobox) and attach each control's UIA pattern state to the
+    resulting :class:`UIElement` (``checked``, ``value="…"``, ``v=62%``, …).
 
     Best-effort and Windows-only: returns ``[]`` on any other platform, if
     ``uiautomation`` is unavailable, or on any traversal error.
@@ -145,6 +331,8 @@ def enumerate_window_controls(scale: Optional[float] = None) -> List[UIElement]:
     Args:
         scale: Physical/logical pixel ratio. Defaults to a freshly detected
             :class:`CoordinateScaler` scale. Injected by tests.
+        with_state: Broaden enumeration to stateful controls and attach state.
+            Defaults to ``settings.perception_uia_state``. Injected by tests.
     """
     if sys.platform != "win32":
         return []
@@ -153,14 +341,6 @@ def enumerate_window_controls(scale: Optional[float] = None) -> List[UIElement]:
     except Exception:  # noqa: BLE001 - package missing / import failure
         return []
 
-    if scale is None:
-        try:
-            from agent_controller.action.scaling import CoordinateScaler
-
-            scale = CoordinateScaler.detect().scale
-        except Exception:  # noqa: BLE001 - fall back to identity
-            scale = 1.0
-
     try:
         root = uiautomation.GetForegroundControl()
     except Exception:  # noqa: BLE001
@@ -168,22 +348,53 @@ def enumerate_window_controls(scale: Optional[float] = None) -> List[UIElement]:
     if root is None:
         return []
 
+    try:
+        from agent_controller.config import settings
+    except Exception:  # noqa: BLE001 - config unavailable; use safe defaults
+        settings = None
+
+    if scale is None:
+        try:
+            from agent_controller.action.scaling import CoordinateScaler
+
+            if settings is not None and settings.action_per_monitor_dpi:
+                hwnd = getattr(root, "NativeWindowHandle", 0) or 0
+                scale = CoordinateScaler.for_window(hwnd).scale
+            else:
+                scale = CoordinateScaler.detect().scale
+        except Exception:  # noqa: BLE001 - fall back to identity
+            scale = 1.0
+
+    if with_state is None:
+        try:
+            with_state = settings.perception_uia_state if settings is not None else False
+        except Exception:  # noqa: BLE001 - fall back to off
+            with_state = False
+
     elements: List[UIElement] = []
     try:
-        for control_type, name, rect in _iter_nodes(root):
-            classified = _classify(control_type, name)
+        for node, _depth in _iter_nodes(root):
+            try:
+                control_type = node.ControlTypeName
+                name = node.Name
+                rect = node.BoundingRectangle
+            except Exception:  # noqa: BLE001 - skip nodes that error on access
+                continue
+            classified = _classify(control_type, name, with_state)
             if classified is None:
                 continue
             element_type, text = classified
             bbox = _rect_to_bbox(rect, scale)
             if bbox is None:
                 continue
+            state = _read_state(node, element_type, with_state)
             elements.append(
                 UIElement(
                     type=element_type,
                     bbox=bbox,
                     confidence=_UIA_CONFIDENCE,
                     text=text,
+                    state=state,
                 )
             )
     except Exception:  # noqa: BLE001 - never break a screenshot
