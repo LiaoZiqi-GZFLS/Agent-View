@@ -38,6 +38,14 @@ class Settings(BaseSettings):
     # Action verification (post-action screenshot diff)
     verify_actions: bool = True
 
+    # Native UIA action channel: use UIA patterns before pyautogui for native
+    # controls. Windows-only, best-effort, falls back to mouse.
+    action_prefer_uia: bool = True
+
+    # Per-monitor DPI scaling: pick the scale of the monitor containing the target
+    # window/point instead of assuming the primary monitor. Windows-only.
+    action_per_monitor_dpi: bool = True
+
     # Action memory (record successful trajectories, recall on similar tasks)
     memory_enabled: bool = True
     memory_path: str = "memory/trajectories.json"

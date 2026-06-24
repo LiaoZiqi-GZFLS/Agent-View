@@ -1,7 +1,7 @@
 from agent_controller.action.executor import ActionExecutor
 from agent_controller.action.retry import with_retry
 from agent_controller.action.scaling import CoordinateScaler
-from unittest.mock import patch
+from unittest.mock import patch, MagicMock
 import pytest
 
 
@@ -66,6 +66,73 @@ def test_click_passes_button_and_clicks():
     with patch("agent_controller.action.executor.pyautogui.click") as mock_click:
         executor.click(10, 20, button="right", clicks=2)
     mock_click.assert_called_once_with(x=10, y=20, button="right", clicks=2)
+
+
+def test_prefer_uia_click_invokes_pattern_and_skips_pyautogui():
+    from agent_controller.perception.detector import UIElement
+
+    executor = ActionExecutor(prefer_uia=True)
+    element = UIElement(type="button", bbox=(10, 20, 20, 20), confidence=1.0, text="OK")
+    mock_pattern = MagicMock()
+    mock_node = MagicMock()
+    mock_node.GetInvokePattern.return_value = mock_pattern
+    with patch("agent_controller.action.executor._try_uia_action", return_value=True) as mock_try, \
+         patch("agent_controller.action.executor.pyautogui.click") as mock_click:
+        executor.click(20, 30, ui_element=element)
+    mock_try.assert_called_once_with(element, "click")
+    mock_click.assert_not_called()
+
+
+def test_prefer_uia_click_falls_back_when_uia_fails():
+    from agent_controller.perception.detector import UIElement
+
+    executor = ActionExecutor(prefer_uia=True)
+    element = UIElement(type="button", bbox=(10, 20, 20, 20), confidence=1.0, text="OK")
+    with patch("agent_controller.action.executor._try_uia_action", return_value=False), \
+         patch("agent_controller.action.executor.pyautogui.click") as mock_click:
+        executor.click(20, 30, ui_element=element)
+    mock_click.assert_called_once_with(x=20, y=30, button="left", clicks=1)
+
+
+def test_prefer_uia_type_uses_value_pattern_for_input():
+    from agent_controller.perception.detector import UIElement
+
+    executor = ActionExecutor(prefer_uia=True)
+    element = UIElement(type="input", bbox=(10, 20, 100, 20), confidence=1.0, text="Search")
+    with patch("agent_controller.action.executor._try_uia_action", return_value=True) as mock_try, \
+         patch("agent_controller.action.executor.pyautogui.typewrite") as mock_type:
+        executor.type_text("hello", ui_element=element)
+    mock_try.assert_called_once_with(element, "set_value", value="hello")
+    mock_type.assert_not_called()
+
+
+def test_prefer_uia_type_falls_back_for_non_input():
+    from agent_controller.perception.detector import UIElement
+
+    executor = ActionExecutor(prefer_uia=True)
+    element = UIElement(type="button", bbox=(10, 20, 20, 20), confidence=1.0, text="OK")
+    with patch("agent_controller.action.executor.pyautogui.typewrite") as mock_type:
+        executor.type_text("hello", ui_element=element)
+    mock_type.assert_called_once_with("hello", interval=0.01)
+
+
+def test_executor_per_monitor_dpi_uses_for_point():
+    with patch("agent_controller.action.scaling.CoordinateScaler.for_point") as mock_for_point:
+        mock_for_point.return_value = CoordinateScaler(scale=2.0)
+        executor = ActionExecutor(per_monitor_dpi=True)
+        with patch("agent_controller.action.executor.pyautogui.click") as mock_click:
+            executor.click(200, 100)
+    mock_for_point.assert_called_once_with(200, 100)
+    mock_click.assert_called_once_with(x=100, y=50, button="left", clicks=1)
+
+
+def test_explicit_scaler_overrides_per_monitor_dpi():
+    executor = ActionExecutor(scaler=CoordinateScaler(scale=3.0), per_monitor_dpi=True)
+    with patch("agent_controller.action.scaling.CoordinateScaler.for_point") as mock_for_point, \
+         patch("agent_controller.action.executor.pyautogui.click") as mock_click:
+        executor.click(300, 150)
+    mock_for_point.assert_not_called()
+    mock_click.assert_called_once_with(x=100, y=50, button="left", clicks=1)
 
 
 def test_drag_scales_endpoints_and_passes_duration_button():
