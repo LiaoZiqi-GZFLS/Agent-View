@@ -68,3 +68,41 @@ def test_text_skips_id_and_coord_targets():
     exp = TextExpert()
     assert exp.applicability(_query("btn_1", [])) == 0.0
     assert exp.applicability(_query("12,34", [])) == 0.0
+
+
+from agent_controller.grounding.experts import UIAExpert
+
+
+def _uia_el(text, bbox=(0, 0, 20, 20)):
+    # UIA-injected controls carry confidence 0.99.
+    return UIElement(type="window_button", bbox=bbox, confidence=0.99, text=text)
+
+
+def test_uia_disabled_off_windows():
+    q = _query("Close", [_uia_el("Close")])
+    assert UIAExpert(is_windows=False).applicability(q) == 0.0
+
+
+def test_uia_exact_match_high_confidence():
+    el = _uia_el("Close", bbox=(500, 0, 40, 30))
+    q = _query("Close", [el])
+    exp = UIAExpert(is_windows=True)
+    assert exp.applicability(q) > 0.0
+    cand = exp.ground(q)
+    assert cand.confidence == 0.95
+    assert (cand.x, cand.y) == (520, 15)
+    assert cand.element is el
+
+
+def test_uia_partial_match_lower_confidence():
+    el = _uia_el("Minimize Window")
+    q = _query("Minimize", [el])
+    cand = UIAExpert(is_windows=True).ground(q)
+    assert cand.confidence == 0.7
+
+
+def test_uia_ignores_non_uia_elements():
+    # A normal detector element (confidence < 0.99) is not a UIA control.
+    el = UIElement(type="button", bbox=(0, 0, 10, 10), confidence=0.9, text="Close")
+    q = _query("Close", [el])
+    assert UIAExpert(is_windows=True).ground(q) is None

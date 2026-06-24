@@ -86,3 +86,45 @@ class TextExpert(GroundingExpert):
         conf = 0.9 if exact else 0.6
         cx, cy = _center(el.bbox)
         return GroundingCandidate(cx, cy, conf, self.name, element=el)
+
+
+class UIAExpert(GroundingExpert):
+    """Matches UIA-injected controls already in the representation by label.
+
+    Cheap: reads ``rep.marked`` (controls injected by uia_controls.py during
+    perception), it does not re-walk the live tree. Windows-only.
+    """
+
+    name = "uia"
+
+    def __init__(self, is_windows: Optional[bool] = None):
+        self._is_windows = (
+            platform.system() == "Windows" if is_windows is None else is_windows
+        )
+
+    def _uia_marked(self, query: GroundingQuery) -> List:
+        return [m for m in query.representation.marked if m.element.confidence >= 0.99]
+
+    def applicability(self, query: GroundingQuery) -> float:
+        if not self._is_windows:
+            return 0.0
+        t = query.target.strip()
+        if not t or _ID_PATTERN.match(t) or _COORD_PATTERN.match(t):
+            return 0.0
+        return 0.7 if self._uia_marked(query) else 0.0
+
+    def ground(self, query: GroundingQuery) -> Optional[GroundingCandidate]:
+        if not self._is_windows:
+            return None
+        t = query.target.lower().strip()
+        marked = self._uia_marked(query)
+        # Exact label match first (confidence 0.95), then substring (0.7).
+        for conf, predicate in (
+            (0.95, lambda s: s == t),
+            (0.7, lambda s: t in s),
+        ):
+            for m in marked:
+                if predicate(m.element.text.lower().strip()):
+                    cx, cy = _center(m.element.bbox)
+                    return GroundingCandidate(cx, cy, conf, self.name, element=m.element)
+        return None
