@@ -168,3 +168,93 @@ class VisionDetectorExpert(GroundingExpert):
                     cx, cy = _center(m.element.bbox)
                     return GroundingCandidate(cx, cy, conf, self.name, element=m.element)
         return None
+
+
+# src/agent_controller/grounding/experts.py  (append)
+import json as _json
+
+_BROWSER_HINTS = ("chrome", "edge", "firefox", "chromium", "opera", "brave")
+
+# JS evaluated in the page: find the first element whose visible text contains
+# `target`, return its viewport-center {found,x,y}. Defined as a template so the
+# target is injected as a JSON string literal (safe quoting).
+_FIND_JS = (
+    "() => {{"
+    "  const t = {target}.toLowerCase();"
+    "  const els = Array.from(document.querySelectorAll('a,button,input,[role],label,span,div'));"
+    "  for (const el of els) {{"
+    "    const s = (el.innerText || el.value || el.getAttribute('aria-label') || '').toLowerCase();"
+    "    if (s && s.includes(t)) {{"
+    "      const r = el.getBoundingClientRect();"
+    "      if (r.width > 0 && r.height > 0)"
+    "        return {{found: true, x: Math.round(r.left + r.width/2), y: Math.round(r.top + r.height/2)}};"
+    "    }}"
+    "  }}"
+    "  return {{found: false}};"
+    "}}"
+)
+
+
+def _default_playwright_client():
+    """Fetch the live Playwright MCP client, or None if unavailable."""
+    try:
+        from agent_controller.cli import get_mcp_manager
+
+        return get_mcp_manager().get_client("playwright")
+    except Exception:  # noqa: BLE001 - MCP is optional
+        return None
+
+
+class PlaywrightDomExpert(GroundingExpert):
+    """Locates an in-browser element via the Playwright MCP DOM snapshot.
+
+    Returns viewport-center coords offset by the window's screen position — a
+    coarse mapping adequate for a confirm-and-click; gated to browser windows
+    with an available MCP client.
+    """
+
+    name = "playwright"
+
+    def __init__(self, get_client=None, is_browser=None):
+        self._get_client = get_client or _default_playwright_client
+        self._is_browser_override = is_browser
+
+    def _is_browser(self, query: GroundingQuery) -> bool:
+        if self._is_browser_override is not None:
+            return self._is_browser_override
+        win = query.window
+        title = (getattr(win, "title", "") or "").lower()
+        return any(h in title for h in _BROWSER_HINTS)
+
+    def applicability(self, query: GroundingQuery) -> float:
+        t = query.target.strip()
+        if not t or _ID_PATTERN.match(t) or _COORD_PATTERN.match(t):
+            return 0.0
+        if not self._is_browser(query):
+            return 0.0
+        return 0.5 if self._get_client() is not None else 0.0
+
+    def ground(self, query: GroundingQuery) -> Optional[GroundingCandidate]:
+        client = self._get_client()
+        if client is None:
+            return None
+        try:
+            js = _FIND_JS.format(target=_json.dumps(query.target))
+            raw = client.call_tool_sync("browser_evaluate", {"function": js})
+            parts = [
+                c.get("text", "")
+                for c in raw.get("content", [])
+                if c.get("type") == "text"
+            ]
+            data = _json.loads(parts[0]) if parts else {}
+        except Exception:  # noqa: BLE001 - DOM grounding is best-effort
+            logger.debug("PlaywrightDomExpert failed", exc_info=True)
+            return None
+        if not data.get("found"):
+            return None
+        wx, wy = 0, 0
+        if query.window is not None and getattr(query.window, "rect", None):
+            wx, wy = query.window.rect[0], query.window.rect[1]
+        x = int(data["x"]) + wx
+        y = int(data["y"]) + wy
+        return GroundingCandidate(x, y, 0.85, self.name, note="dom")

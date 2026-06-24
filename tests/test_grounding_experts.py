@@ -141,3 +141,69 @@ def test_detector_ignores_non_icon_elements():
     el = UIElement(type="button", bbox=(0, 0, 10, 10), confidence=0.9, text="gear")
     q = _query("gear", [el])
     assert VisionDetectorExpert().ground(q) is None
+
+
+# tests/test_grounding_experts.py  (append)
+import json
+from agent_controller.grounding.experts import PlaywrightDomExpert
+from agent_controller.perception.window import WindowInfo
+
+
+class _FakeClient:
+    def __init__(self, payload):
+        self._payload = payload
+        self.calls = []
+
+    def call_tool_sync(self, tool, args):
+        self.calls.append((tool, args))
+        return {"content": [{"type": "text", "text": json.dumps(self._payload)}]}
+
+
+def _browser_query(target, window):
+    rep = _rep([])
+    return GroundingQuery(target=target, representation=rep, window=window)
+
+
+def test_playwright_inapplicable_without_client():
+    win = WindowInfo(title="App - Google Chrome", rect=(0, 0, 800, 600))
+    q = _browser_query("Login", win)
+    exp = PlaywrightDomExpert(get_client=lambda: None)
+    assert exp.applicability(q) == 0.0
+
+
+def test_playwright_inapplicable_when_not_browser():
+    win = WindowInfo(title="计算器", rect=(0, 0, 400, 600))
+    q = _browser_query("Login", win)
+    exp = PlaywrightDomExpert(get_client=lambda: _FakeClient({"x": 1, "y": 2}))
+    assert exp.applicability(q) == 0.0
+
+
+def test_playwright_grounds_with_window_offset():
+    win = WindowInfo(title="App - Google Chrome", rect=(100, 50, 800, 600))
+    q = _browser_query("Login", win)
+    # DOM viewport center (200, 120) -> screen (100+200, 50+120)
+    client = _FakeClient({"found": True, "x": 200, "y": 120})
+    exp = PlaywrightDomExpert(get_client=lambda: client)
+    assert exp.applicability(q) == 0.5
+    cand = exp.ground(q)
+    assert (cand.x, cand.y) == (300, 170)
+    assert cand.confidence == 0.85
+    assert client.calls and client.calls[0][0] == "browser_evaluate"
+
+
+def test_playwright_returns_none_when_not_found():
+    win = WindowInfo(title="App - Google Chrome", rect=(0, 0, 800, 600))
+    q = _browser_query("Nope", win)
+    exp = PlaywrightDomExpert(get_client=lambda: _FakeClient({"found": False}))
+    assert exp.ground(q) is None
+
+
+def test_playwright_swallows_client_error():
+    class _Boom:
+        def call_tool_sync(self, tool, args):
+            raise RuntimeError("mcp down")
+
+    win = WindowInfo(title="App - Google Chrome", rect=(0, 0, 800, 600))
+    q = _browser_query("Login", win)
+    exp = PlaywrightDomExpert(get_client=lambda: _Boom())
+    assert exp.ground(q) is None
