@@ -83,6 +83,9 @@ python -m agent_controller.cli "打开计算器，计算 1 + 1"
 | `PLANNING_MAX_SUBTASKS` | `20` | 子任务循环硬上限 |
 | `PLANNING_MAX_FAILURES` | `3` | 连续子任务失败次数上限，达到则中止 |
 | `PLANNING_REPLAN` | `true` | 每个子任务后重规划（PHP）；`false` 为一次性规划 |
+| `GROUNDING_ENABLED` | `true` | 启用 Mixture-of-Grounding 路由（关闭则回退到 resolve()） |
+| `GROUNDING_CONFIDENCE_THRESHOLD` | `0.6` | 路由短路阈值：高于此置信度即采用，不再升级到视觉 |
+| `GROUNDING_ESCALATE_TO_VISION` | `true` | 启发式全部低于阈值时升级到 Vision LLM 专家 |
 | `CODE_SANDBOX_MODE` | `restricted` | 代码沙箱模式：`restricted` / `confirm_each` / `unrestricted` |
 | `CODE_WORKING_DIR` | `.` | 代码执行的工作目录 |
 | `CODE_EXEC_TIMEOUT` | `30` | 代码执行超时（秒） |
