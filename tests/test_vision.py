@@ -79,3 +79,23 @@ def test_locate_unparseable_degrades_to_note():
         res = vm.locate(img, "按钮", region=(0, 0, 200, 100))
     assert res.found is False
     assert "蓝色按钮" in res.note
+
+
+def test_locate_strips_markdown_fenced_json():
+    img = Image.new("RGB", (200, 100), color="white")
+    vm = VisionModel(model="openai/gpt-4o", api_key="k")
+    fenced = "```json\n{\"found\": true, \"x\": 0.5, \"y\": 0.5}\n```"
+    with patch("agent_controller.agent.vision.litellm.completion") as mock_c:
+        mock_c.return_value = _fake_completion_returning(fenced)
+        res = vm.locate(img, "按钮", region=(0, 0, 200, 100))
+    assert res.found is True
+    assert (res.x, res.y) == (100, 50)
+
+
+def test_locate_non_dict_json_degrades():
+    img = Image.new("RGB", (200, 100), color="white")
+    vm = VisionModel(model="openai/gpt-4o", api_key="k")
+    with patch("agent_controller.agent.vision.litellm.completion") as mock_c:
+        mock_c.return_value = _fake_completion_returning("[1, 2, 3]")
+        res = vm.locate(img, "按钮", region=(0, 0, 200, 100))
+    assert res.found is False

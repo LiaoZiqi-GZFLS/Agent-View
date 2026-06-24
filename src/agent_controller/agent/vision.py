@@ -73,7 +73,10 @@ class VisionModel:
             api_base=self.base_url,
             messages=messages,
         )
-        return (resp.choices[0].message.content or "").strip()
+        choice = resp.choices[0] if resp.choices else None
+        message = getattr(choice, "message", None) if choice else None
+        content = getattr(message, "content", None) if message else None
+        return (content or "").strip()
 
     def describe(self, image: Image.Image, question: str) -> str:
         """Return the model's free-text answer about the image."""
@@ -103,11 +106,20 @@ class VisionModel:
             '找不到则：{"found": false}。'
         )
         raw = self._complete(image, prompt)
+        cleaned = raw.strip()
+        if cleaned.startswith("```"):
+            # Strip a leading ```json / ``` fence and any trailing ``` fence.
+            cleaned = cleaned[3:]
+            if cleaned[:4].lower() == "json":
+                cleaned = cleaned[4:]
+            if cleaned.endswith("```"):
+                cleaned = cleaned[:-3]
+            cleaned = cleaned.strip()
         try:
-            data = json.loads(raw)
+            data = json.loads(cleaned)
         except Exception:  # noqa: BLE001 - degrade to description
             return LocateResult(found=False, note=raw)
-        if not data.get("found"):
+        if not isinstance(data, dict) or not data.get("found"):
             return LocateResult(found=False, note=raw)
         try:
             x, y = normalized_to_absolute(float(data["x"]), float(data["y"]), region)
