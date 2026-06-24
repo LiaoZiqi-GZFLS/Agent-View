@@ -258,3 +258,63 @@ class PlaywrightDomExpert(GroundingExpert):
         x = int(data["x"]) + wx
         y = int(data["y"]) + wy
         return GroundingCandidate(x, y, 0.85, self.name, note="dom")
+
+
+# src/agent_controller/grounding/experts.py  (append)
+from agent_controller.config import settings
+
+
+class VisionLLMExpert(GroundingExpert):
+    """Escalation expert: VisionModel.locate() over a screenshot.
+
+    Only run by the router in the escalation phase (``is_vision``). Needs
+    ``query.image``; the router lazily captures it just before invoking.
+    """
+
+    name = "vision"
+    is_vision = True
+
+    def __init__(self, model_name=None, vision_factory=None):
+        self._model_name = settings.vision_model if model_name is None else model_name
+        self._vision_factory = vision_factory
+
+    def applicability(self, query: GroundingQuery) -> float:
+        return 0.1 if self._model_name else 0.0
+
+    def _vision(self):
+        if self._vision_factory is not None:
+            return self._vision_factory()
+        from agent_controller.agent.vision import VisionModel
+
+        return VisionModel(
+            model=settings.vision_model,
+            api_key=settings.vision_api_key,
+            base_url=settings.vision_base_url,
+        )
+
+    def ground(self, query: GroundingQuery) -> Optional[GroundingCandidate]:
+        if query.image is None:
+            return None
+        try:
+            w, h = query.image.size
+            res = self._vision().locate(query.image, query.target, region=(0, 0, w, h))
+        except Exception:  # noqa: BLE001 - vision is best-effort
+            logger.debug("VisionLLMExpert failed", exc_info=True)
+            return None
+        if not getattr(res, "found", False):
+            return None
+        return GroundingCandidate(
+            int(res.x), int(res.y), 0.7, self.name, note=getattr(res, "note", "")
+        )
+
+
+def default_experts() -> List[GroundingExpert]:
+    """The six experts, constructed cheaply (no model load until ground())."""
+    return [
+        ExplicitReferenceExpert(),
+        TextExpert(),
+        UIAExpert(),
+        VisionDetectorExpert(),
+        PlaywrightDomExpert(),
+        VisionLLMExpert(),
+    ]

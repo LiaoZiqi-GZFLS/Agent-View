@@ -207,3 +207,71 @@ def test_playwright_swallows_client_error():
     q = _browser_query("Login", win)
     exp = PlaywrightDomExpert(get_client=lambda: _Boom())
     assert exp.ground(q) is None
+
+
+from agent_controller.grounding.experts import VisionLLMExpert
+
+
+class _FakeLocate:
+    def __init__(self, found, x=0, y=0, note=""):
+        self.found = found
+        self.x = x
+        self.y = y
+        self.note = note
+
+
+class _FakeVision:
+    def __init__(self, result):
+        self._result = result
+        self.calls = []
+
+    def locate(self, image, target, region=None):
+        self.calls.append((target, region))
+        return self._result
+
+
+def test_vision_is_vision_flag():
+    assert VisionLLMExpert().is_vision is True
+
+
+def test_vision_inapplicable_without_model():
+    q = _query("blue submit button", [])
+    exp = VisionLLMExpert(model_name="")  # no VISION_MODEL configured
+    assert exp.applicability(q) == 0.0
+
+
+def test_vision_applicable_with_model():
+    q = _query("blue submit button", [])
+    exp = VisionLLMExpert(model_name="gpt-4o")
+    assert exp.applicability(q) == 0.1  # lowest priority
+
+
+def test_vision_grounds_when_found():
+    fake = _FakeVision(_FakeLocate(True, x=321, y=654))
+
+    class _Img:
+        size = (1920, 1080)
+
+    q = GroundingQuery(target="blue submit button", representation=_rep([]), image=_Img())
+    exp = VisionLLMExpert(model_name="gpt-4o", vision_factory=lambda: fake)
+    cand = exp.ground(q)
+    assert (cand.x, cand.y) == (321, 654)
+    assert cand.confidence == 0.7
+    assert fake.calls and fake.calls[0][1] == (0, 0, 1920, 1080)
+
+
+def test_vision_returns_none_when_not_found():
+    fake = _FakeVision(_FakeLocate(False, note="not visible"))
+
+    class _Img:
+        size = (800, 600)
+
+    q = GroundingQuery(target="x", representation=_rep([]), image=_Img())
+    exp = VisionLLMExpert(model_name="gpt-4o", vision_factory=lambda: fake)
+    assert exp.ground(q) is None
+
+
+def test_vision_returns_none_without_image():
+    q = GroundingQuery(target="x", representation=_rep([]), image=None)
+    exp = VisionLLMExpert(model_name="gpt-4o", vision_factory=lambda: _FakeVision(_FakeLocate(True)))
+    assert exp.ground(q) is None
