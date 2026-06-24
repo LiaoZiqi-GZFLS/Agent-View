@@ -1,0 +1,161 @@
+from unittest.mock import patch
+
+from agent_controller.planning.models import Plan, Subtask, SubtaskOutcome
+from agent_controller.planning.orchestrator import Orchestrator
+
+
+class _FakeManager:
+    """Returns a scripted initial plan, then scripted replans (then empty)."""
+
+    def __init__(self, plan, replans=None):
+        self._plan = plan
+        self._replans = list(replans or [])
+        self.replan_calls = 0
+
+    def plan(self, task, observation):
+        return self._plan
+
+    def replan(self, task, completed, remaining, observation, last_outcome):
+        self.replan_calls += 1
+        if self._replans:
+            return self._replans.pop(0)
+        return Plan(subtasks=[])  # signal DONE
+
+
+class _FakeWorker:
+    def __init__(self, outcomes=None):
+        self._outcomes = list(outcomes or [])
+        self.calls = []
+
+    def run(self, subtask, context=""):
+        self.calls.append(subtask.goal)
+        if self._outcomes:
+            spec = self._outcomes.pop(0)
+        else:
+            spec = {"error": False}
+        return SubtaskOutcome(
+            subtask=subtask,
+            result=spec.get("result", "ok"),
+            error=spec.get("error", False),
+        )
+
+
+def _patch_orch_settings(replan=True, max_subtasks=20, max_failures=3):
+    st = patch("agent_controller.planning.orchestrator.settings").start()
+    st.planning_replan = replan
+    st.planning_max_subtasks = max_subtasks
+    st.planning_max_failures = max_failures
+    return st
+
+
+def _make_orch(manager, worker):
+    return Orchestrator(
+        agent=object(),
+        manager=manager,
+        worker=worker,
+        perceive=lambda: "",
+        capture=lambda: None,
+    )
+
+
+def test_plan_once_runs_all_subtasks_then_done():
+    _patch_orch_settings(replan=False)
+    try:
+        manager = _FakeManager(Plan(subtasks=[Subtask(goal="a"), Subtask(goal="b")]))
+        worker = _FakeWorker()
+        result = _make_orch(manager, worker).run("task")
+        assert worker.calls == ["a", "b"]
+        assert "all subtasks done" in result
+        assert manager.replan_calls == 0
+    finally:
+        patch.stopall()
+
+
+def test_replan_advances_until_empty():
+    _patch_orch_settings(replan=True)
+    try:
+        manager = _FakeManager(
+            Plan(subtasks=[Subtask(goal="a")]),
+            replans=[Plan(subtasks=[Subtask(goal="b")])],  # then default empty → DONE
+        )
+        worker = _FakeWorker()
+        result = _make_orch(manager, worker).run("task")
+        assert worker.calls == ["a", "b"]
+        assert "all subtasks done" in result
+    finally:
+        patch.stopall()
+
+
+def test_consecutive_failures_abort():
+    _patch_orch_settings(replan=False, max_failures=2)
+    try:
+        manager = _FakeManager(
+            Plan(subtasks=[Subtask(goal="a"), Subtask(goal="b"), Subtask(goal="c")])
+        )
+        worker = _FakeWorker(outcomes=[{"error": True}, {"error": True}])
+        result = _make_orch(manager, worker).run("task")
+        assert worker.calls == ["a", "b"]
+        assert "max failures" in result
+    finally:
+        patch.stopall()
+
+
+def test_subtask_cap_terminates():
+    _patch_orch_settings(replan=False, max_subtasks=2)
+    try:
+        manager = _FakeManager(
+            Plan(subtasks=[Subtask(goal="a"), Subtask(goal="b"), Subtask(goal="c")])
+        )
+        worker = _FakeWorker()
+        result = _make_orch(manager, worker).run("task")
+        assert worker.calls == ["a", "b"]
+        assert "max subtasks" in result
+    finally:
+        patch.stopall()
+
+
+def test_failure_then_success_resets_counter():
+    _patch_orch_settings(replan=False, max_failures=2)
+    try:
+        manager = _FakeManager(
+            Plan(subtasks=[Subtask(goal="a"), Subtask(goal="b"), Subtask(goal="c")])
+        )
+        # fail, succeed, fail → never two in a row → all three run, then DONE
+        worker = _FakeWorker(
+            outcomes=[{"error": True}, {"error": False}, {"error": True}]
+        )
+        result = _make_orch(manager, worker).run("task")
+        assert worker.calls == ["a", "b", "c"]
+        assert "all subtasks done" in result
+    finally:
+        patch.stopall()
+
+
+def test_unexpected_error_falls_back_to_flat_run():
+    _patch_orch_settings(replan=False)
+    try:
+        class _BoomManager:
+            def plan(self, task, observation):
+                raise RuntimeError("planner exploded hard")
+
+        class _FlatAgent:
+            def __init__(self):
+                self.calls = []
+
+            def run(self, task, reset=False):
+                self.calls.append(task)
+                return "flat-result"
+
+        agent = _FlatAgent()
+        orch = Orchestrator(
+            agent=agent,
+            manager=_BoomManager(),
+            worker=_FakeWorker(),
+            perceive=lambda: "",
+            capture=lambda: None,
+        )
+        result = orch.run("task")
+        assert result == "flat-result"
+        assert agent.calls == ["task"]
+    finally:
+        patch.stopall()
