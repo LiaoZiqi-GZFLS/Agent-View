@@ -55,10 +55,77 @@ def test_ocr_recognizes_text_in_image():
 
 def test_get_ocr_engine_factory():
     engine = get_ocr_engine()
-    assert isinstance(engine, EasyOCREngine)
+    assert isinstance(engine, PaddleOCREngine)
+
+    engine_easy = get_ocr_engine("easyocr")
+    assert isinstance(engine_easy, EasyOCREngine)
 
     engine_paddle = get_ocr_engine("paddleocr")
     assert isinstance(engine_paddle, PaddleOCREngine)
+
+
+def test_parse_paddle_results_3x():
+    # PaddleOCR 3.x: a list of dict-like result objects with parallel arrays.
+    from agent_controller.perception.ocr import _parse_paddle_results
+
+    raw = [
+        {
+            "rec_texts": ["Hello", "世界"],
+            "rec_scores": [0.99, 0.88],
+            "rec_polys": [
+                [[10, 20], [60, 20], [60, 40], [10, 40]],
+                [[70, 22], [110, 22], [110, 44], [70, 44]],
+            ],
+        }
+    ]
+    results = _parse_paddle_results(raw)
+    assert len(results) == 2
+    assert all(isinstance(r, OCRResult) for r in results)
+    assert results[0].text == "Hello"
+    assert results[0].bbox == (10, 20, 50, 20)  # (x,y,w,h) from polygon
+    assert results[0].confidence == 0.99
+    assert results[1].text == "世界"
+
+
+def test_parse_paddle_results_3x_dt_polys_fallback():
+    # When rec_polys is absent, dt_polys is used; missing scores default to 1.0.
+    from agent_controller.perception.ocr import _parse_paddle_results
+
+    raw = [
+        {
+            "rec_texts": ["A"],
+            "dt_polys": [[[0, 0], [10, 0], [10, 10], [0, 10]]],
+        }
+    ]
+    results = _parse_paddle_results(raw)
+    assert len(results) == 1
+    assert results[0].text == "A"
+    assert results[0].bbox == (0, 0, 10, 10)
+    assert results[0].confidence == 1.0
+
+
+def test_parse_paddle_results_2x():
+    # PaddleOCR 2.x: a nested list of [box, (text, score)] lines per image.
+    from agent_controller.perception.ocr import _parse_paddle_results
+
+    raw = [
+        [
+            [[[10, 20], [60, 20], [60, 40], [10, 40]], ("Hello", 0.97)],
+            None,  # gracefully skipped
+        ]
+    ]
+    results = _parse_paddle_results(raw)
+    assert len(results) == 1
+    assert results[0].text == "Hello"
+    assert results[0].bbox == (10, 20, 50, 20)
+    assert results[0].confidence == 0.97
+
+
+def test_parse_paddle_results_empty():
+    from agent_controller.perception.ocr import _parse_paddle_results
+
+    assert _parse_paddle_results(None) == []
+    assert _parse_paddle_results([]) == []
 
 
 def test_mock_detector_finds_button():

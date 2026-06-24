@@ -28,7 +28,7 @@ class Settings(BaseSettings):
     perception_uia_controls: bool = True
 
     # OCR
-    ocr_backend: Literal["easyocr", "paddleocr"] = "easyocr"
+    ocr_backend: Literal["paddleocr", "easyocr"] = "paddleocr"
 
     # OmniParser
     omniparser_weights_dir: str = "weights"
