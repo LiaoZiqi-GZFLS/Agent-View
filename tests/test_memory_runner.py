@@ -24,12 +24,13 @@ class _Agent:
         return self.result
 
 
-def _patch_settings(tmp_path, enabled=True, recovery=False):
+def _patch_settings(tmp_path, enabled=True, recovery=False, planning=False):
     st = patch("agent_controller.memory.runner.settings").start()
     st.memory_enabled = enabled
     st.memory_path = str(tmp_path / "m.json")
     st.recovery_enabled = recovery
     st.recovery_stuck_threshold = 2
+    st.planning_enabled = planning  # keep memory/recovery tests on the flat path
     return st
 
 
