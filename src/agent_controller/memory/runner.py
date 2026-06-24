@@ -25,6 +25,7 @@ from agent_controller.recovery.stack import (
     clear_current_stack,
 )
 from agent_controller.perception.window import get_active_window
+from agent_controller.planning.orchestrator import Orchestrator
 
 logger = logging.getLogger(__name__)
 
@@ -33,7 +34,8 @@ def run_task(agent, task: str):
     """Run ``task`` on ``agent`` with memory recording and recovery checkpointing."""
     mem_on = settings.memory_enabled
     rec_on = settings.recovery_enabled
-    if not mem_on and not rec_on:
+    plan_on = settings.planning_enabled
+    if not mem_on and not rec_on and not plan_on:
         return agent.run(task)
 
     recorder = None
@@ -48,7 +50,10 @@ def run_task(agent, task: str):
         set_current_stack(CheckpointStack(stuck_threshold=settings.recovery_stuck_threshold))
 
     try:
-        result = agent.run(task)
+        if plan_on:
+            result = Orchestrator(agent).run(task)
+        else:
+            result = agent.run(task)
     finally:
         if mem_on:
             clear_current_recorder()
