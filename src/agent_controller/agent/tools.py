@@ -316,7 +316,11 @@ class ScreenshotTool(Tool):
 
 
 def _parse_region(region):
-    """Parse a "x,y,w,h" physical-pixel string into a 4-int tuple, or None."""
+    """Parse a "x,y,w,h" physical-pixel string into a 4-int tuple, or None.
+
+    Returns None for empty, malformed, wrong-arity, or non-positive-size input
+    so a bad region string never crashes the crop (best-effort).
+    """
     if not region:
         return None
     try:
@@ -325,7 +329,10 @@ def _parse_region(region):
         return None
     if len(parts) != 4:
         return None
-    return (parts[0], parts[1], parts[2], parts[3])
+    x, y, w, h = parts
+    if w <= 0 or h <= 0:
+        return None
+    return (x, y, w, h)
 
 
 class LookTool(Tool):

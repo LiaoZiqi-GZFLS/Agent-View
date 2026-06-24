@@ -102,7 +102,7 @@ class VisionModel:
             f"目标：{target}\n"
             "只输出一行 JSON，不要多余文字。找到则："
             '{"found": true, "x": <0到1之间的小数>, "y": <0到1之间的小数>}，'
-            "其中 x,y 是目标中心相对整张图片宽高的归一化坐标（左上为0,0，右下为1,1）。"
+            "其中 x,y 是目标中心相对当前图片宽高的归一化坐标（左上为0,0，右下为1,1）。"
             '找不到则：{"found": false}。'
         )
         raw = self._complete(image, prompt)

@@ -147,3 +147,18 @@ def test_looktool_capture_failure_returns_notice(monkeypatch):
     monkeypatch.setattr("agent_controller.agent.tools._capture_or_none", lambda: None)
     out = LookTool().forward(question="x", mode="describe")
     assert "截图失败" in out
+
+
+from agent_controller.agent.tools import _parse_region
+
+
+def test_parse_region_rejects_non_positive_size():
+    assert _parse_region("10,10,0,0") is None
+    assert _parse_region("10,10,-5,30") is None
+    assert _parse_region("10,10,50,-1") is None
+
+
+def test_parse_region_accepts_valid():
+    assert _parse_region("10,20,30,40") == (10, 20, 30, 40)
+    assert _parse_region("bad") is None
+    assert _parse_region("1,2,3") is None
