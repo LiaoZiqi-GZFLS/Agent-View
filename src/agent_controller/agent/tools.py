@@ -404,6 +404,32 @@ class LookTool(Tool):
             return f"vision 调用失败: {exc}"
 
 
+class GroundTool(Tool):
+    name = "ground"
+    description = (
+        "把自然语言目标描述解析为可点击的屏幕坐标。"
+        "当你不想记元素 ID、想直接描述要点的东西（如「蓝色的提交按钮」）时调用；"
+        "返回候选坐标后用 click(\"x,y\") 操作。也可直接对 click/type 传描述，"
+        "动作工具内部同样会调用定位路由。"
+    )
+    inputs = {
+        "target": {
+            "type": "string",
+            "description": "目标的自然语言描述、文本标签、元素 ID 或 x,y 坐标",
+        }
+    }
+    output_type = "string"
+
+    def forward(self, target: str) -> str:
+        rep = get_screen_representation()
+        g = ground_target(rep, target, window=rep.window)
+        if g is None:
+            return f"未能定位「{target}」"
+        x, y, _ = g
+        _record_step(TrajectoryStep(tool="ground", target=target, coords=(x, y)))
+        return f'候选坐标: ({x},{y})  ← 可直接用 click("{x},{y}")'
+
+
 class RecallTool(Tool):
     name = "recall"
     description = "查询是否有相似历史任务的成功操作路径，返回历史轨迹供参考。开始新任务前可先调用。"

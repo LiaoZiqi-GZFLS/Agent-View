@@ -615,3 +615,28 @@ def test_click_unresolved_returns_error():
         out = tool.forward("nonexistent")
     assert out == "Error: could not resolve target 'nonexistent'"
     tool.executor.click.assert_not_called()
+
+
+# --- Task 11: GroundTool tests ---------------------------------------------
+
+from agent_controller.agent.tools import GroundTool
+
+
+def test_ground_tool_returns_coord_string():
+    rep = MagicMock()
+    rep.window = None
+    with patch("agent_controller.agent.tools.get_screen_representation", return_value=rep), \
+         patch("agent_controller.agent.tools.ground_target", return_value=(640, 360, None)):
+        out = GroundTool().forward("蓝色提交按钮")
+    assert "640,360" in out
+    assert 'click("640,360")' in out
+
+
+def test_ground_tool_miss_message():
+    rep = MagicMock()
+    rep.window = None
+    with patch("agent_controller.agent.tools.get_screen_representation", return_value=rep), \
+         patch("agent_controller.agent.tools.ground_target", return_value=None):
+        out = GroundTool().forward("不存在")
+    assert "未能定位" in out
+    assert "不存在" in out
