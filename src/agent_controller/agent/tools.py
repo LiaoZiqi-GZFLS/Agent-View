@@ -12,6 +12,8 @@ from agent_controller.memory.recall import get_recall_strategy, render_markup
 from agent_controller.recovery.models import Checkpoint
 from agent_controller.recovery.stack import get_current_stack
 
+from agent_controller.agent.vision import VisionModel
+
 from agent_controller.perception import (
     _capture_screen,
     get_screen_representation,
@@ -28,7 +30,10 @@ from agent_controller.skills.registry import SkillRegistry
 
 # Shared executor instance: actions are stateless w.r.t. each other, and a
 # single instance avoids re-configuring pyautogui in every tool.
-_EXECUTOR = ActionExecutor()
+_EXECUTOR = ActionExecutor(
+    prefer_uia=settings.action_prefer_uia,
+    per_monitor_dpi=settings.action_per_monitor_dpi,
+)
 
 
 def _capture_or_none():
@@ -310,6 +315,94 @@ class ScreenshotTool(Tool):
         return perceive_screen()
 
 
+def _parse_region(region):
+    """Parse a "x,y,w,h" physical-pixel string into a 4-int tuple, or None.
+
+    Returns None for empty, malformed, wrong-arity, or non-positive-size input
+    so a bad region string never crashes the crop (best-effort).
+    """
+    if not region:
+        return None
+    try:
+        parts = [int(p.strip()) for p in str(region).split(",")]
+    except ValueError:
+        return None
+    if len(parts) != 4:
+        return None
+    x, y, w, h = parts
+    if w <= 0 or h <= 0:
+        return None
+    return (x, y, w, h)
+
+
+class LookTool(Tool):
+    name = "look"
+    description = (
+        "多模态兜底：当文字标记里找不到目标元素、或需要理解图像内容"
+        "（图标含义、图表、验证码、纯图界面）时调用。"
+        "mode='describe' 描述/回答；mode='locate' 定位目标并返回可点击坐标 (x,y)，"
+        "随后用 click(\"x,y\") 操作。仅在文字标记不够用时调用，不要每步都用。"
+    )
+    inputs = {
+        "question": {
+            "type": "string",
+            "description": "describe 模式下要问的问题；locate 模式下要定位的目标描述",
+        },
+        "mode": {
+            "type": "string",
+            "description": "describe（默认，返回文字）或 locate（返回坐标）",
+            "default": "describe",
+            "nullable": True,
+        },
+        "region": {
+            "type": "string",
+            "description": "可选，只看某区域，物理像素 \"x,y,w,h\"",
+            "default": None,
+            "nullable": True,
+        },
+    }
+    output_type = "string"
+
+    def forward(self, question: str, mode: str = "describe", region: str = None) -> str:
+        if not settings.vision_model:
+            return "vision 未配置（设置 VISION_MODEL/VISION_API_KEY 后可用）"
+
+        image = _capture_or_none()
+        if image is None:
+            return "vision 截图失败，无法分析"
+
+        width, height = image.size
+        rect = _parse_region(region)
+        if rect is not None:
+            rx, ry, rw, rh = rect
+            sub = image.crop((rx, ry, rx + rw, ry + rh))
+        else:
+            rx, ry, rw, rh = 0, 0, width, height
+            sub = image
+
+        vm = VisionModel(
+            model=settings.vision_model,
+            api_key=settings.vision_api_key,
+            base_url=settings.vision_base_url,
+        )
+
+        try:
+            if mode == "locate":
+                res = vm.locate(sub, question, region=(rx, ry, rw, rh))
+                if res.found:
+                    _record_step(
+                        TrajectoryStep(tool="look", target=question, coords=(res.x, res.y))
+                    )
+                    return f"已定位「{question}」。候选坐标: ({res.x},{res.y})，可用 click(\"{res.x},{res.y}\") 点击。"
+                _record_step(TrajectoryStep(tool="look", target=question))
+                return f"未能定位「{question}」。模型原话：{res.note or '（无）'}"
+            text = vm.describe(sub, question)
+            _record_step(TrajectoryStep(tool="look", target=question))
+            return text
+        except Exception as exc:  # noqa: BLE001 - vision is best-effort
+            return f"vision 调用失败: {exc}"
+
+
 class RecallTool(Tool):
     name = "recall"
     description = "查询是否有相似历史任务的成功操作路径，返回历史轨迹供参考。开始新任务前可先调用。"
@@ -435,7 +528,7 @@ class ClickTool(Tool):
         cy = y + h // 2
 
         before = _capture_or_none() if settings.verify_actions else None
-        self.executor.click(cx, cy, button=button, clicks=clicks)
+        self.executor.click(cx, cy, button=button, clicks=clicks, ui_element=resolved.element)
         msg = f"Clicked target '{target}' at ({cx}, {cy}) [button={button}, clicks={clicks}]"
         outcome = "unverified"
         if settings.verify_actions:
@@ -479,8 +572,10 @@ class TypeTool(Tool):
         cy = y + h // 2
 
         before = _capture_or_none() if settings.verify_actions else None
-        self.executor.click(cx, cy)
-        self.executor.type_text(text)
+        # For input/combobox, the executor may use ValuePattern.SetValue directly
+        # without a preceding click; for other targets it clicks then types.
+        self.executor.click(cx, cy, ui_element=resolved.element)
+        self.executor.type_text(text, ui_element=resolved.element)
         msg = f"Typed '{text}' into target '{target}' at ({cx}, {cy})"
         outcome = "unverified"
         if settings.verify_actions:
@@ -584,15 +679,17 @@ class DragTool(Tool):
 
     def forward(self, start: str, end: str, duration: float = 0.4, button: str = "left") -> str:
         rep = get_screen_representation()
-        start_pt = _resolve_center(rep, start)
-        if start_pt is None:
+        start_resolved = rep.resolve(start)
+        if start_resolved is None:
             return f"Error: could not resolve start '{start}'"
+        x, y, w, h = start_resolved.element.bbox
+        start_pt = (x + w // 2, y + h // 2)
         end_pt = _resolve_center(rep, end)
         if end_pt is None:
             return f"Error: could not resolve end '{end}'"
 
         before = _capture_or_none() if settings.verify_actions else None
-        self.executor.drag(start_pt, end_pt, duration=duration, button=button)
+        self.executor.drag(start_pt, end_pt, duration=duration, button=button, ui_element=start_resolved.element)
         msg = f"Dragged from '{start}' {start_pt} to '{end}' {end_pt} [button={button}]"
         outcome = "unverified"
         if settings.verify_actions:
@@ -633,19 +730,22 @@ class ScrollTool(Tool):
         self.executor = _EXECUTOR
 
     def forward(self, amount: int, target: str = "") -> str:
+        resolved = None
         coords = None
         if target:
             rep = get_screen_representation()
-            coords = _resolve_center(rep, target)
-            if coords is None:
+            resolved = rep.resolve(target)
+            if resolved is None:
                 return f"Error: could not resolve target '{target}'"
+            x, y, w, h = resolved.element.bbox
+            coords = (x + w // 2, y + h // 2)
 
         before = _capture_or_none() if settings.verify_actions else None
         if coords is None:
             self.executor.scroll_current(amount)
             where = "current pointer"
         else:
-            self.executor.scroll(coords[0], coords[1], amount)
+            self.executor.scroll(coords[0], coords[1], amount, ui_element=resolved.element)
             where = f"'{target}' {coords}"
         msg = f"Scrolled {amount} at {where}"
         outcome = "unverified"
@@ -690,12 +790,14 @@ class LongPressTool(Tool):
 
     def forward(self, target: str, duration: float = 1.0, button: str = "left") -> str:
         rep = get_screen_representation()
-        coords = _resolve_center(rep, target)
-        if coords is None:
+        resolved = rep.resolve(target)
+        if resolved is None:
             return f"Error: could not resolve target '{target}'"
+        x, y, w, h = resolved.element.bbox
+        coords = (x + w // 2, y + h // 2)
 
         before = _capture_or_none() if settings.verify_actions else None
-        self.executor.long_press(coords[0], coords[1], duration=duration, button=button)
+        self.executor.long_press(coords[0], coords[1], duration=duration, button=button, ui_element=resolved.element)
         msg = f"Long-pressed '{target}' {coords} for {duration}s [button={button}]"
         outcome = "unverified"
         if settings.verify_actions:
