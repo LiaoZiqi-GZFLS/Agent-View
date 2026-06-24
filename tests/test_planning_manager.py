@@ -46,6 +46,14 @@ def test_parse_empty_string_returns_empty():
     assert parse_subtasks(None) == []
 
 
+def test_parse_line_fallback_strips_markdown_markers():
+    # No JSON brackets → line fallback. Numbered/bulleted markers must not leak
+    # into the goal text.
+    raw = "1. 打开计算器\n- 输入 1+1\n* 读取结果\n2) 关闭窗口"
+    subs = parse_subtasks(raw)
+    assert [s.goal for s in subs] == ["打开计算器", "输入 1+1", "读取结果", "关闭窗口"]
+
+
 def test_parse_skips_dict_items_without_goal():
     raw = '[{"context": "no goal"}, {"goal": "real"}]'
     subs = parse_subtasks(raw)

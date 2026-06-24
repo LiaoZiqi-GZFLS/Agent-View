@@ -8,6 +8,7 @@ degrades to a single whole-task subtask (plan) or keeps the remaining list
 
 import json
 import logging
+import re
 from typing import List
 
 import litellm
@@ -52,8 +53,11 @@ def parse_subtasks(raw: str) -> List[Subtask]:
             # A parsed list (even empty) is authoritative — do not fall through.
             return subs
 
-    # Fallback: one subtask per non-empty line.
-    lines = [ln.strip(" -*\t") for ln in text.splitlines()]
+    # Fallback: one subtask per non-empty line. Strip common markdown list
+    # markers (``1.`` / ``-`` / ``*`` / ``- [ ]``) the LLM may prepend so a goal
+    # comes out as "open calc", not "1. open calc".
+    _MARKER = re.compile(r"^\s*(?:[-*+]\s+\[[ xX]\]\s+|\d+[.)]\s+|[-*+]\s+)")
+    lines = [_MARKER.sub("", ln).strip(" -*\t") for ln in text.splitlines()]
     return [Subtask(goal=ln) for ln in lines if ln]
 
 

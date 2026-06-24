@@ -1,6 +1,7 @@
-from unittest.mock import patch
+from unittest.mock import patch, MagicMock
 
 from agent_controller.memory.runner import run_task
+from agent_controller.memory.store import MemoryStore
 
 
 class _Agent:
@@ -13,9 +14,9 @@ class _Agent:
         return self._result
 
 
-def _patch_runner_settings(tmp_path, planning):
+def _patch_runner_settings(tmp_path, planning, memory=False):
     st = patch("agent_controller.memory.runner.settings").start()
-    st.memory_enabled = False
+    st.memory_enabled = memory
     st.memory_path = str(tmp_path / "m.json")
     st.recovery_enabled = False
     st.recovery_stuck_threshold = 2
@@ -33,6 +34,31 @@ def test_planning_on_routes_through_orchestrator(tmp_path):
             assert out == "planned"
             MockOrch.assert_called_once_with(agent)
             assert agent.calls == 0  # orchestrator handled it, no direct flat run
+    finally:
+        patch.stopall()
+
+
+def test_planning_on_with_memory_records_trajectory(tmp_path):
+    # Planning + memory both on: the runner must bracket the recorder around the
+    # Orchestrator call so Worker actions still land in a persisted trajectory.
+    st = _patch_runner_settings(tmp_path, planning=True, memory=True)
+    try:
+        def _orch_run(task):
+            # Simulate a Worker action tool pushing a step mid-orchestration.
+            from agent_controller.memory.recorder import get_current_recorder
+            from agent_controller.memory.models import TrajectoryStep
+            get_current_recorder().add_step(TrajectoryStep(tool="click", target="btn_1"))
+            return "planned"
+
+        with patch("agent_controller.memory.runner.get_active_window",
+                   return_value=MagicMock(title="App")), \
+             patch("agent_controller.memory.runner.Orchestrator") as MockOrch:
+            MockOrch.return_value.run.side_effect = _orch_run
+            out = run_task(_Agent(), "do it")
+        assert out == "planned"
+        loaded = MemoryStore(st.memory_path).load()
+        assert len(loaded) == 1
+        assert loaded[0].task == "do it"
     finally:
         patch.stopall()
 

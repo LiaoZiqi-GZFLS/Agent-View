@@ -1,12 +1,15 @@
 """Run a task with action-memory recording and recovery checkpointing.
 
-Wraps ``agent.run(task)`` as the single task-session boundary. Two independent
+Wraps ``agent.run(task)`` as the single task-session boundary. Three independent
 cross-cutting concerns hang off it, each gated by its own setting:
+- planning: when enabled, an ``Orchestrator`` decomposes the task into subtasks
+  (Manager/Worker) instead of a single flat ``agent.run``; disabled restores the
+  flat path.
 - memory: a session recorder collects steps; on SUCCESS a non-empty trajectory
   is persisted (failures and empty paths are not).
 - recovery: a session CheckpointStack is exposed for the checkpoint/restore
   tools and stuck-detection.
-Both are best-effort — a store failure never masks a completed task. If both
+All are best-effort — a store failure never masks a completed task. If all three
 are disabled the wrapper is bypassed entirely.
 """
 import logging
