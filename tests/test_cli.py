@@ -1,6 +1,6 @@
 from unittest.mock import AsyncMock, MagicMock, patch
 
-from agent_controller.cli import create_agent
+from agent_controller.cli import configure_stdio_utf8, create_agent
 
 
 def test_create_agent_has_desktop_tools():
@@ -28,6 +28,10 @@ def test_create_agent_has_recovery_tools():
     names = set(agent.tools.keys())
     assert "checkpoint" in names
     assert "restore" in names
+
+def test_create_agent_has_look_tool():
+    agent = create_agent()
+    assert "look" in set(agent.tools.keys())
 
 
 def test_create_agent_has_code_and_skill_tools():
@@ -65,3 +69,17 @@ def test_cli_starts_mcp_manager(mock_get_mcp_manager, mock_run_task, mock_create
     mock_manager.start.assert_awaited_once()
     mock_run_task.assert_called_once_with(mock_agent, "test task")
     mock_manager.stop.assert_awaited_once()
+
+
+def test_configure_stdio_utf8_reconfigures_streams():
+    stream = MagicMock()
+    configure_stdio_utf8([stream])
+    stream.reconfigure.assert_called_once_with(encoding="utf-8", errors="replace")
+
+
+def test_configure_stdio_utf8_ignores_streams_without_reconfigure():
+    class NoReconfigureStream:
+        pass
+
+    # Should not raise.
+    configure_stdio_utf8([NoReconfigureStream()])

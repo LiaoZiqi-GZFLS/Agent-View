@@ -24,6 +24,7 @@ from agent_controller.agent.tools import (
     InitTool,
     LaunchAppTool,
     LongPressTool,
+    LookTool,
     PressTool,
     RecallTool,
     RestoreTool,
@@ -58,6 +59,8 @@ INSTRUCTIONS = """你是一名桌面与代码操控助手。你可以通过截�
 - wbtn_*：窗口的最小化/最大化/还原/关闭按钮，文本为 Minimize/Maximize/Restore/Close，可直接 click。
 - scroll_*：滚动条，可用 drag(scroll_1, "x,y") 精确拖动，或先 click 再 scroll。
 - sld_*：滑块（slider），可 click 或 drag。
+- chk_*/radio_*/input_*/combo_*：复选框、单选、编辑框、下拉框，状态已显示在 markup 中。
+这些控件在 action_prefer_uia=true（默认）时会优先通过 UIA 模式调用（如 Invoke/SetValue/Toggle），比坐标点击更可靠；失败时自动回退到鼠标。多显示器混合 DPI 场景在 action_per_monitor_dpi=true（默认）下会自动按目标所在显示器缩放坐标。
 
 辅助确认（顾问式，按操作对象自行决定是否使用）：
 - 浏览器内的目标：可先用 playwright skill 确认/定位元素，提高可靠性。
@@ -77,6 +80,7 @@ INSTRUCTIONS = """你是一名桌面与代码操控助手。你可以通过截�
 - init(output_path?, overwrite?): 分析当前代码库并生成/刷新 CONTROLLER.md。若文件已存在，会查找最近改动并询问 LLM 是否需要增量改进文档
 - compact(keep_recent?): 压缩当前会话的操作历史，减少上下文占用
 - context(): 查看当前上下文使用情况、已加载技能与配置
+- look(question, mode?, region?): 多模态兜底。markup 里找不到目标或需要理解图像内容时调用；mode='locate' 返回可点击坐标 (x,y)，mode='describe' 返回文字描述。region 可选，物理像素 "x,y,w,h" 只看局部。仅在文字 markup 不够用时调用。
 
 工作流程：
 1. 开始任务前，先调用 recall(task) 查看是否有相似历史任务的成功路径，有则参考、无则正常进行。
@@ -87,6 +91,25 @@ INSTRUCTIONS = """你是一名桌面与代码操控助手。你可以通过截�
 6. 当会话上下文变长时，调用 compact(keep_recent=3) 保留最近几步并压缩早期历史。
 7. 完成任务后用 final_answer() 返回结果。
 """
+
+
+def configure_stdio_utf8(streams=None) -> None:
+    """Force stdout/stderr to UTF-8 so non-ASCII output never crashes.
+
+    On a Chinese Windows console stdout defaults to GBK; printing markup that
+    contains Chinese, box-drawing, or braille characters (e.g. the window-title
+    glyph ``⠐``) raises ``UnicodeEncodeError``. Reconfiguring to UTF-8 with
+    ``errors="replace"`` makes printing robust regardless of the active code
+    page; any stream lacking ``reconfigure`` (or failing it) is left untouched.
+    """
+    targets = streams if streams is not None else (sys.stdout, sys.stderr)
+    for stream in targets:
+        reconfigure = getattr(stream, "reconfigure", None)
+        if callable(reconfigure):
+            try:
+                reconfigure(encoding="utf-8", errors="replace")
+            except Exception:
+                pass
 
 
 _mcp_manager: Optional[McpManager] = None
@@ -122,6 +145,7 @@ def create_agent() -> CodeAgent:
         DragTool(),
         ScrollTool(),
         LongPressTool(),
+        LookTool(),
         LaunchAppTool(),
         CheckpointTool(),
         RestoreTool(),
@@ -172,6 +196,7 @@ def _run_context(args: argparse.Namespace) -> int:
 
 
 def main() -> int:
+    configure_stdio_utf8()
     parser = argparse.ArgumentParser(description="Agent Controller CLI")
     subparsers = parser.add_subparsers(dest="command", help="Available commands")
 
