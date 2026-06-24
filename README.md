@@ -78,6 +78,11 @@ python -m agent_controller.cli "打开计算器，计算 1 + 1"
 | `MEMORY_RECALL_STRATEGY` | `similarity` | `recent`（最近 N 条）/ `similarity`（按任务相似度排序） |
 | `RECOVERY_ENABLED` | `true` | 卡住时回到安全点重新决策（错误恢复 Level 4） |
 | `RECOVERY_STUCK_THRESHOLD` | `2` | 连续多少次屏幕无变化判定为卡住并提示 restore |
+| `PLANNING_ENABLED` | `true` | 分层规划（Manager/Worker）总开关；`false` 回退到扁平单智能体循环 |
+| `PLANNING_MODEL` | — | 规划用模型，空则用 `LLM_MODEL` |
+| `PLANNING_MAX_SUBTASKS` | `20` | 子任务循环硬上限 |
+| `PLANNING_MAX_FAILURES` | `3` | 连续子任务失败次数上限，达到则中止 |
+| `PLANNING_REPLAN` | `true` | 每个子任务后重规划（PHP）；`false` 为一次性规划 |
 | `CODE_SANDBOX_MODE` | `restricted` | 代码沙箱模式：`restricted` / `confirm_each` / `unrestricted` |
 | `CODE_WORKING_DIR` | `.` | 代码执行的工作目录 |
 | `CODE_EXEC_TIMEOUT` | `30` | 代码执行超时（秒） |
