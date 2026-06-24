@@ -43,3 +43,39 @@ def test_describe_sends_image_and_returns_text():
     content = kwargs["messages"][0]["content"]
     image_parts = [p for p in content if p.get("type") == "image_url"]
     assert image_parts and image_parts[0]["image_url"]["url"].startswith("data:image/png;base64,")
+
+
+import json as _json
+from agent_controller.agent.vision import LocateResult
+
+
+def test_locate_parses_normalized_json_and_offsets():
+    img = Image.new("RGB", (200, 100), color="white")
+    vm = VisionModel(model="openai/gpt-4o", api_key="k")
+    payload = _json.dumps({"found": True, "x": 0.5, "y": 0.5})
+    with patch("agent_controller.agent.vision.litellm.completion") as mock_c:
+        mock_c.return_value = _fake_completion_returning(payload)
+        res = vm.locate(img, "提交按钮", region=(100, 200, 200, 100))
+    assert isinstance(res, LocateResult)
+    assert res.found is True
+    assert (res.x, res.y) == (200, 250)  # 100+0.5*200, 200+0.5*100
+
+
+def test_locate_not_found_returns_found_false():
+    img = Image.new("RGB", (200, 100), color="white")
+    vm = VisionModel(model="openai/gpt-4o", api_key="k")
+    with patch("agent_controller.agent.vision.litellm.completion") as mock_c:
+        mock_c.return_value = _fake_completion_returning('{"found": false}')
+        res = vm.locate(img, "不存在的东西", region=(0, 0, 200, 100))
+    assert res.found is False
+    assert res.x is None and res.y is None
+
+
+def test_locate_unparseable_degrades_to_note():
+    img = Image.new("RGB", (200, 100), color="white")
+    vm = VisionModel(model="openai/gpt-4o", api_key="k")
+    with patch("agent_controller.agent.vision.litellm.completion") as mock_c:
+        mock_c.return_value = _fake_completion_returning("我看到一个蓝色按钮在右下角")
+        res = vm.locate(img, "按钮", region=(0, 0, 200, 100))
+    assert res.found is False
+    assert "蓝色按钮" in res.note

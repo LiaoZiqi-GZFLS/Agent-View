@@ -11,6 +11,7 @@ from typing import Optional, Tuple
 
 import base64
 import io
+import json
 
 import litellm
 from PIL import Image
@@ -81,3 +82,35 @@ class VisionModel:
             "只描述你确实看到的内容。\n问题：" + question
         )
         return self._complete(image, prompt)
+
+    def locate(
+        self, image: Image.Image, target: str, region: Tuple[int, int, int, int]
+    ) -> LocateResult:
+        """Locate ``target`` in the image; return absolute physical-pixel coords.
+
+        Asks the model for normalized [0,1] coordinates relative to the image it
+        sees, then maps them to full-screen physical pixels via
+        ``normalized_to_absolute`` (adding the crop offset in ``region``).
+        Unparseable replies degrade to ``found=False`` with the raw text in
+        ``note`` so the caller can surface it as a description.
+        """
+        prompt = (
+            "你在观察一张桌面截图。请定位下面描述的目标元素的中心点。\n"
+            f"目标：{target}\n"
+            "只输出一行 JSON，不要多余文字。找到则："
+            '{"found": true, "x": <0到1之间的小数>, "y": <0到1之间的小数>}，'
+            "其中 x,y 是目标中心相对整张图片宽高的归一化坐标（左上为0,0，右下为1,1）。"
+            '找不到则：{"found": false}。'
+        )
+        raw = self._complete(image, prompt)
+        try:
+            data = json.loads(raw)
+        except Exception:  # noqa: BLE001 - degrade to description
+            return LocateResult(found=False, note=raw)
+        if not data.get("found"):
+            return LocateResult(found=False, note=raw)
+        try:
+            x, y = normalized_to_absolute(float(data["x"]), float(data["y"]), region)
+        except Exception:  # noqa: BLE001 - malformed numbers
+            return LocateResult(found=False, note=raw)
+        return LocateResult(found=True, x=x, y=y, note=raw)
