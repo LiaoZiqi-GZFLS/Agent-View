@@ -9,13 +9,13 @@ from agent_controller.grounding.models import (
     GroundingCandidate,
     GroundingResult,
 )
-# from agent_controller.grounding.router import GroundingRouter, get_router, ground_target
+from agent_controller.grounding.router import GroundingRouter, get_router, ground_target
 
 __all__ = [
     "GroundingQuery",
     "GroundingCandidate",
     "GroundingResult",
-    # "GroundingRouter",
-    # "get_router",
-    # "ground_target",
+    "GroundingRouter",
+    "get_router",
+    "ground_target",
 ]
