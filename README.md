@@ -55,7 +55,8 @@ python -m agent_controller.cli "打开计算器，计算 1 + 1"
 - **Agent 框架**：[smolagents](https://github.com/huggingface/smolagents)（CodeAgent 模式）
 - **LLM 统一调用**：[litellm](https://docs.litellm.ai/)（参考 AIRI / xsai 的统一 provider 思路）
 - **截图**：mss + Pillow
-- **OCR**：EasyOCR（默认，中英文）/ PaddleOCR（可选，通过 `OCR_BACKEND` 切换）
+- **OCR**：PaddleOCR（默认，中文优，PaddleOCR 3.x API）/ EasyOCR（可选，通过 `OCR_BACKEND` 切换）
+- **多模态兜底**：通过 `VISION_MODEL` 配置的 `look` 工具，markup 不够用时由 LLM 主动调用，可描述图像或定位元素坐标
 - **元素检测**：OpenCV 启发式（默认，零模型依赖）/ OmniParser（可选，需本地模型）/ mock；通过 `DETECTOR_BACKEND` 切换
 - **执行**：pyautogui + pyperclip（点击前按显示器 DPI 做物理→逻辑坐标换算）
 
@@ -68,7 +69,7 @@ python -m agent_controller.cli "打开计算器，计算 1 + 1"
 | `LLM_MODEL` | `deepseek/deepseek-chat` | litellm 模型 ID |
 | `LLM_API_KEY` | — | LLM API Key |
 | `LLM_BASE_URL` | — | 可选自定义 base url |
-| `OCR_BACKEND` | `easyocr` | `easyocr` 或 `paddleocr` |
+| `OCR_BACKEND` | `paddleocr` | `paddleocr` 或 `easyocr` |
 | `DETECTOR_BACKEND` | `opencv` | `opencv` / `omniparser` / `mock` |
 | `VERIFY_ACTIONS` | `true` | 动作后截图对比，向 LLM 报告是否生效 |
 | `MEMORY_ENABLED` | `true` | 记录成功任务路径，相似任务时供 LLM 参考 |
