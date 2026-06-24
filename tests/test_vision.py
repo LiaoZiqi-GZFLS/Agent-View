@@ -99,3 +99,34 @@ def test_locate_non_dict_json_degrades():
         mock_c.return_value = _fake_completion_returning("[1, 2, 3]")
         res = vm.locate(img, "按钮", region=(0, 0, 200, 100))
     assert res.found is False
+
+
+from agent_controller.agent.tools import LookTool
+
+
+def test_looktool_unconfigured_returns_notice(monkeypatch):
+    monkeypatch.setattr("agent_controller.agent.tools.settings.vision_model", "", raising=False)
+    out = LookTool().forward(question="这是什么", mode="describe")
+    assert "未配置" in out
+
+
+def test_looktool_describe_returns_model_text(monkeypatch):
+    monkeypatch.setattr("agent_controller.agent.tools.settings.vision_model", "openai/gpt-4o", raising=False)
+    monkeypatch.setattr("agent_controller.agent.tools.settings.vision_api_key", "k", raising=False)
+    img = Image.new("RGB", (100, 50), color="white")
+    monkeypatch.setattr("agent_controller.agent.tools._capture_or_none", lambda: img)
+
+    class FakeVM:
+        def __init__(self, *a, **k): pass
+        def describe(self, image, question): return "一个登录框"
+
+    monkeypatch.setattr("agent_controller.agent.tools.VisionModel", FakeVM)
+    out = LookTool().forward(question="屏幕上是什么", mode="describe")
+    assert "一个登录框" in out
+
+
+def test_looktool_capture_failure_returns_notice(monkeypatch):
+    monkeypatch.setattr("agent_controller.agent.tools.settings.vision_model", "openai/gpt-4o", raising=False)
+    monkeypatch.setattr("agent_controller.agent.tools._capture_or_none", lambda: None)
+    out = LookTool().forward(question="x", mode="describe")
+    assert "截图失败" in out
