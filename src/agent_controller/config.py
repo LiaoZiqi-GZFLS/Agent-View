@@ -62,6 +62,14 @@ class Settings(BaseSettings):
     recovery_enabled: bool = True
     recovery_stuck_threshold: int = 2
 
+    # Hierarchical planning (Agent-S Manager/Worker; Phase 1). On by default;
+    # planning_enabled=False restores today's flat agent.run loop.
+    planning_enabled: bool = True           # on by default; False → flat loop escape hatch
+    planning_model: str = ""                # "" → use llm_model
+    planning_max_subtasks: int = 20         # hard loop ceiling
+    planning_max_failures: int = 3          # consecutive subtask failures → abort
+    planning_replan: bool = True            # PHP; false = plan-once
+
     # Code execution and file operations
     code_sandbox_mode: Literal["restricted", "confirm_each", "unrestricted"] = "restricted"
     code_working_dir: str = "."
