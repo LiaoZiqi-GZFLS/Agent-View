@@ -14,11 +14,16 @@ class UIElement:
         bbox: Bounding box as (left, top, width, height).
         confidence: Detection confidence score in [0, 1].
         text: Optional text label or content.
+        state: Optional pre-rendered, human-readable control state (e.g.
+            "checked", 'value="hello"', "v=62%"). Populated by UIA augmentation
+            for stateful native controls; empty for everything else. Rendered
+            into the markup as a ``[state]`` segment.
     """
     type: str
     bbox: Tuple[int, int, int, int]
     confidence: float
     text: str = ""
+    state: str = ""
 
 
 class BaseDetector(ABC):

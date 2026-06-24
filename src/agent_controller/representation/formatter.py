@@ -23,10 +23,10 @@ class ScreenRepresentation:
             # window: "<title>" at (x,y,w,h)
 
         Element lines follow the grammar:
-            [<id>] <type> "<text>" at (<x>,<y>,<w>,<h>)
-        `<type>` is quoted only if it contains a space; the `"<text>"` and
-        ` at (...)` segments are omitted when empty / include_coords is False.
-        Coordinates are (left, top, width, height).
+            [<id>] <type> "<text>" [<state>] at (<x>,<y>,<w>,<h>)
+        `<type>` is quoted only if it contains a space; the `"<text>"`,
+        ` [<state>]`, and ` at (...)` segments are omitted when empty /
+        include_coords is False. Coordinates are (left, top, width, height).
         """
         lines = []
         if self.window is not None and self.window.title:
@@ -37,8 +37,10 @@ class ScreenRepresentation:
             x, y, w, h = el.bbox
             coord = f" at ({x},{y},{w},{h})" if include_coords else ""
             text_part = f' "{el.text}"' if el.text else ""
+            state = getattr(el, "state", "")
+            state_part = f" [{state}]" if state else ""
             type_part = f'"{el.type}"' if " " in el.type else el.type
-            lines.append(f"[{m.element_id}] {type_part}{text_part}{coord}")
+            lines.append(f"[{m.element_id}] {type_part}{text_part}{state_part}{coord}")
         return "\n".join(lines)
 
     def resolve(self, ref: str) -> Optional[MarkedElement]:

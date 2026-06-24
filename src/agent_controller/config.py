@@ -27,8 +27,14 @@ class Settings(BaseSettings):
     # controls into the screen markup; Windows-only, best-effort, no-op elsewhere)
     perception_uia_controls: bool = True
 
+    # UIA state injection: broaden the above enumeration to stateful controls
+    # (checkbox/radio/edit/combobox) and attach each control's UIA pattern state
+    # (checked / value="…" / scroll % / slider value / expand-collapse) to the
+    # markup. Windows-only, best-effort; off => the 3-control path above, no state.
+    perception_uia_state: bool = True
+
     # OCR
-    ocr_backend: Literal["easyocr", "paddleocr"] = "easyocr"
+    ocr_backend: Literal["paddleocr", "easyocr"] = "paddleocr"
 
     # OmniParser
     omniparser_weights_dir: str = "weights"
@@ -37,6 +43,14 @@ class Settings(BaseSettings):
 
     # Action verification (post-action screenshot diff)
     verify_actions: bool = True
+
+    # Native UIA action channel: use UIA patterns before pyautogui for native
+    # controls. Windows-only, best-effort, falls back to mouse.
+    action_prefer_uia: bool = True
+
+    # Per-monitor DPI scaling: pick the scale of the monitor containing the target
+    # window/point instead of assuming the primary monitor. Windows-only.
+    action_per_monitor_dpi: bool = True
 
     # Action memory (record successful trajectories, recall on similar tasks)
     memory_enabled: bool = True

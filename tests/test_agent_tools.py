@@ -401,7 +401,67 @@ def test_click_passes_button_and_clicks_to_executor():
          patch("agent_controller.agent.tools.settings") as st:
         st.verify_actions = False
         tool.forward("btn_1", button="right", clicks=2)
-    ex.click.assert_called_once_with(20, 20, button="right", clicks=2)
+    ex.click.assert_called_once_with(20, 20, button="right", clicks=2, ui_element=_fake_rep().resolve().element)
+
+
+def test_click_passes_ui_element_to_executor():
+    tool = ClickTool()
+    with patch.object(tool, "executor") as ex, \
+         patch("agent_controller.agent.tools.get_screen_representation", _fake_rep), \
+         patch("agent_controller.agent.tools.settings") as st:
+        st.verify_actions = False
+        tool.forward("btn_1")
+    call_kwargs = ex.click.call_args[1]
+    assert "ui_element" in call_kwargs
+    assert call_kwargs["ui_element"].type == "button"
+
+
+def test_type_passes_ui_element_to_executor():
+    tool = TypeTool()
+    with patch.object(tool, "executor") as ex, \
+         patch("agent_controller.agent.tools.get_screen_representation", _fake_rep), \
+         patch("agent_controller.agent.tools.settings") as st:
+        st.verify_actions = False
+        tool.forward("btn_1", "hello")
+    call_kwargs = ex.type_text.call_args[1]
+    assert "ui_element" in call_kwargs
+    assert call_kwargs["ui_element"].type == "button"
+
+
+def test_drag_passes_ui_element_to_executor():
+    tool = DragTool()
+    with patch.object(tool, "executor") as ex, \
+         patch("agent_controller.agent.tools.get_screen_representation", _fake_rep), \
+         patch("agent_controller.agent.tools.settings") as st:
+        st.verify_actions = False
+        tool.forward("scroll_1", "100,200")
+    call_kwargs = ex.drag.call_args[1]
+    assert "ui_element" in call_kwargs
+    assert call_kwargs["ui_element"].type == "button"
+
+
+def test_scroll_passes_ui_element_to_executor():
+    tool = ScrollTool()
+    with patch.object(tool, "executor") as ex, \
+         patch("agent_controller.agent.tools.get_screen_representation", _fake_rep), \
+         patch("agent_controller.agent.tools.settings") as st:
+        st.verify_actions = False
+        tool.forward(-3, target="btn_1")
+    call_kwargs = ex.scroll.call_args[1]
+    assert "ui_element" in call_kwargs
+    assert call_kwargs["ui_element"].type == "button"
+
+
+def test_long_press_passes_ui_element_to_executor():
+    tool = LongPressTool()
+    with patch.object(tool, "executor") as ex, \
+         patch("agent_controller.agent.tools.get_screen_representation", _fake_rep), \
+         patch("agent_controller.agent.tools.settings") as st:
+        st.verify_actions = False
+        tool.forward("btn_1")
+    call_kwargs = ex.long_press.call_args[1]
+    assert "ui_element" in call_kwargs
+    assert call_kwargs["ui_element"].type == "button"
 
 
 def test_click_records_button_and_clicks():
@@ -428,7 +488,7 @@ def test_drag_resolves_both_ends_and_calls_executor():
          patch("agent_controller.agent.tools.settings") as st:
         st.verify_actions = False
         result = tool.forward("scroll_1", "100,200", duration=0.6, button="left")
-    ex.drag.assert_called_once_with((20, 20), (20, 20), duration=0.6, button="left")
+    ex.drag.assert_called_once_with((20, 20), (20, 20), duration=0.6, button="left", ui_element=_fake_rep().resolve().element)
     assert "Dragged" in result
 
 
@@ -471,7 +531,7 @@ def test_scroll_with_target_uses_scroll():
          patch("agent_controller.agent.tools.settings") as st:
         st.verify_actions = False
         tool.forward(-3, target="btn_1")
-    ex.scroll.assert_called_once_with(20, 20, -3)
+    ex.scroll.assert_called_once_with(20, 20, -3, ui_element=_fake_rep().resolve().element)
     ex.scroll_current.assert_not_called()
 
 
@@ -514,7 +574,7 @@ def test_long_press_calls_executor_and_records():
             tool.forward("btn_1", duration=1.5, button="left")
     finally:
         clear_current_recorder()
-    ex.long_press.assert_called_once_with(20, 20, duration=1.5, button="left")
+    ex.long_press.assert_called_once_with(20, 20, duration=1.5, button="left", ui_element=_fake_rep().resolve().element)
     step = rec.steps[0]
     assert step.tool == "long_press"
     assert step.duration == 1.5

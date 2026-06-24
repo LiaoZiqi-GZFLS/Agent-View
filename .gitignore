@@ -44,3 +44,6 @@ _perception_test.txt
 
 # Subagent worktrees
 .claude/worktrees/
+
+# uiautomation library log artifact
+@AutomationLog.txt

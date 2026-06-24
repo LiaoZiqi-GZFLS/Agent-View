@@ -49,6 +49,8 @@ class ElementRegistry:
             "icon": "icon",
             "image": "img",
             "checkbox": "chk",
+            "radio": "radio",
+            "combobox": "combo",
             "scrollbar": "scroll",
             "window_button": "wbtn",
             "slider": "sld",
