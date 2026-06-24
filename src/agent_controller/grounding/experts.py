@@ -128,3 +128,43 @@ class UIAExpert(GroundingExpert):
                     cx, cy = _center(m.element.bbox)
                     return GroundingCandidate(cx, cy, conf, self.name, element=m.element)
         return None
+
+
+# src/agent_controller/grounding/experts.py  (append)
+_CAPTION_TYPES = {"icon", "image"}
+
+
+class VisionDetectorExpert(GroundingExpert):
+    """Matches captioned detector icons/images against the target text.
+
+    Only meaningful when captioning is on (an element carries caption text);
+    a bare detector box has nothing to match an NL target, so applicability is 0.
+    """
+
+    name = "detector"
+
+    def _captioned(self, query: GroundingQuery) -> List:
+        return [
+            m
+            for m in query.representation.marked
+            if m.element.type in _CAPTION_TYPES and m.element.text.strip()
+        ]
+
+    def applicability(self, query: GroundingQuery) -> float:
+        t = query.target.strip()
+        if not t or _ID_PATTERN.match(t) or _COORD_PATTERN.match(t):
+            return 0.0
+        return 0.55 if self._captioned(query) else 0.0
+
+    def ground(self, query: GroundingQuery) -> Optional[GroundingCandidate]:
+        t = query.target.lower().strip()
+        captioned = self._captioned(query)
+        for conf, predicate in (
+            (0.7, lambda s: s == t),
+            (0.5, lambda s: t in s),
+        ):
+            for m in captioned:
+                if predicate(m.element.text.lower().strip()):
+                    cx, cy = _center(m.element.bbox)
+                    return GroundingCandidate(cx, cy, conf, self.name, element=m.element)
+        return None

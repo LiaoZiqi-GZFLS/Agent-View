@@ -106,3 +106,38 @@ def test_uia_ignores_non_uia_elements():
     el = UIElement(type="button", bbox=(0, 0, 10, 10), confidence=0.9, text="Close")
     q = _query("Close", [el])
     assert UIAExpert(is_windows=True).ground(q) is None
+
+
+# tests/test_grounding_experts.py  (append)
+from agent_controller.grounding.experts import VisionDetectorExpert
+
+
+def test_detector_zero_applicability_without_captions():
+    # icon with empty text => no caption => not applicable
+    el = UIElement(type="icon", bbox=(0, 0, 10, 10), confidence=0.6, text="")
+    q = _query("settings gear", [el])
+    assert VisionDetectorExpert().applicability(q) == 0.0
+
+
+def test_detector_matches_captioned_icon():
+    el = UIElement(type="icon", bbox=(40, 40, 20, 20), confidence=0.6, text="settings gear")
+    q = _query("settings gear", [el])
+    exp = VisionDetectorExpert()
+    assert exp.applicability(q) > 0.0
+    cand = exp.ground(q)
+    assert (cand.x, cand.y) == (50, 50)
+    assert cand.confidence == 0.7  # exact caption match
+    assert cand.element is el
+
+
+def test_detector_substring_caption_lower_confidence():
+    el = UIElement(type="icon", bbox=(0, 0, 10, 10), confidence=0.6, text="settings gear icon")
+    q = _query("gear", [el])
+    cand = VisionDetectorExpert().ground(q)
+    assert cand.confidence == 0.5
+
+
+def test_detector_ignores_non_icon_elements():
+    el = UIElement(type="button", bbox=(0, 0, 10, 10), confidence=0.9, text="gear")
+    q = _query("gear", [el])
+    assert VisionDetectorExpert().ground(q) is None
