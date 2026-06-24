@@ -102,6 +102,23 @@ def test_locate_non_dict_json_degrades():
 
 
 from agent_controller.agent.tools import LookTool
+from agent_controller.agent.vision import LocateResult as _LR
+
+
+def test_looktool_locate_returns_clickable_coords(monkeypatch):
+    monkeypatch.setattr("agent_controller.agent.tools.settings.vision_model", "openai/gpt-4o", raising=False)
+    img = Image.new("RGB", (300, 200), color="white")
+    monkeypatch.setattr("agent_controller.agent.tools._capture_or_none", lambda: img)
+
+    class FakeVM:
+        def __init__(self, *a, **k): pass
+        def locate(self, image, target, region):
+            return _LR(found=True, x=150, y=100, note="ok")
+
+    monkeypatch.setattr("agent_controller.agent.tools.VisionModel", FakeVM)
+    out = LookTool().forward(question="提交按钮", mode="locate")
+    assert "150,100" in out
+    assert 'click("150,100")' in out
 
 
 def test_looktool_unconfigured_returns_notice(monkeypatch):
