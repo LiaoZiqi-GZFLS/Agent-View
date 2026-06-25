@@ -91,6 +91,10 @@ class Settings(BaseSettings):
     experience_store_path: str = "memory/experience_skills.json"  # EXPERIENCE_STORE_PATH
     anti_patterns_path: str = "memory/anti_patterns.json"         # ANTI_PATTERNS_PATH
 
+    # Windows-MCP 工具集成：危险工具逐次确认门控（confirm_each）。
+    # true=默认每次确认；false=信任环境全放行。
+    dangerous_tools_confirm: bool = True
+
     # Code execution and file operations
     code_sandbox_mode: Literal["restricted", "confirm_each", "unrestricted"] = "restricted"
     code_working_dir: str = "."
