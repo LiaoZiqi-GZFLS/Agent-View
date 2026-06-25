@@ -15,6 +15,7 @@ from typing import Optional
 from smolagents import CodeAgent, LiteLLMModel
 
 from agent_controller.agent.tools import (
+    AppTool,
     CheckpointTool,
     ClickTool,
     CodeTool,
@@ -30,6 +31,7 @@ from agent_controller.agent.tools import (
     MultiEditTool,
     MultiSelectTool,
     PressTool,
+    ProcessTool,
     RecallTool,
     RestoreTool,
     RunTestsTool,
@@ -173,6 +175,8 @@ def create_agent() -> CodeAgent:
             MoveTool(), ShortcutTool(), WaitTool(),
             WaitForTool(), MultiSelectTool(), MultiEditTool(),
         ]
+    if settings.window_tools_enabled:
+        tools += [AppTool(), ProcessTool()]
     return CodeAgent(tools=tools, model=model, instructions=INSTRUCTIONS)
 
 

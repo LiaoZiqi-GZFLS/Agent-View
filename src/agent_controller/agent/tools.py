@@ -1035,6 +1035,51 @@ class MultiSelectTool(Tool):
             return f"Error: {exc}"
 
 
+class MultiEditTool(Tool):
+    name = "multi_edit"
+    description = "批量编辑多个输入框。每个条目为 [target, text] 对，先点击聚焦再输入文本。"
+    inputs = {
+        "edits": {
+            "type": "array",
+            "description": "编辑列表，每项为 [target, text] 数组",
+        },
+    }
+    output_type = "string"
+
+    def __init__(self):
+        super().__init__()
+        self.executor = _EXECUTOR
+
+    def forward(self, edits: list) -> str:
+        try:
+            done = 0
+            failed = []
+            for item in edits:
+                if not isinstance(item, (list, tuple)) or len(item) < 2:
+                    failed.append(str(item))
+                    continue
+                target = item[0]
+                text = "" if item[1] is None else str(item[1])
+                try:
+                    rep = get_screen_representation()
+                    g = ground_target(rep, target, window=rep.window)
+                    if g is None:
+                        failed.append(target)
+                        continue
+                    cx, cy, element = g
+                    self.executor.click(cx, cy, ui_element=element)
+                    self.executor.type_text(text, ui_element=element)
+                    done += 1
+                except Exception:  # noqa: BLE001 - 单项失败不拖垮整批
+                    failed.append(target)
+            msg = f"Edited {done} field(s)"
+            if failed:
+                msg += f"; could not resolve: {failed}"
+            return msg
+        except Exception as exc:  # noqa: BLE001
+            return f"Error: {exc}"
+
+
 class AppTool(Tool):
     name = "app"
     description = (
