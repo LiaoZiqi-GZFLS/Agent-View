@@ -4,8 +4,10 @@ from smolagents import Tool
 
 from agent_controller.action import window, process
 from agent_controller.action import notification, registry
-from agent_controller.agent.confirm import require_confirm
+from agent_controller.action import scrape
 from agent_controller.action.executor import ActionExecutor
+from agent_controller.action.shell_ps import run_powershell
+from agent_controller.agent.confirm import require_confirm
 from agent_controller.agent.verify import classify_change, describe_change
 from agent_controller.config import settings
 from agent_controller.memory.models import TrajectoryStep
@@ -38,6 +40,8 @@ _EXECUTOR = ActionExecutor(
     prefer_uia=settings.action_prefer_uia,
     per_monitor_dpi=settings.action_per_monitor_dpi,
 )
+
+_CODE_FILES = CodeFiles()
 
 
 def _capture_or_none():
@@ -1293,5 +1297,97 @@ class RegistryTool(Tool):
                 ok = registry.reg_delete(path, name)
                 return "Registry value deleted" if ok else "Error: registry delete failed"
             return f"Error: unknown mode '{mode}'"
+        except Exception as e:  # noqa: BLE001
+            return f"Error: {e}"
+
+
+class FileSystemTool(Tool):
+    name = "filesystem"
+    description = (
+        "文件系统（限工作目录内）。mode: read/write/copy/move/delete/list/search/info。"
+        "递归 delete 是危险操作，需确认。"
+    )
+    inputs = {
+        "mode": {"type": "string", "description": "read/write/copy/move/delete/list/search/info"},
+        "path": {"type": "string", "description": "目标路径（相对工作目录）"},
+        "dst": {"type": "string", "description": "copy/move 的目标路径", "nullable": True},
+        "content": {"type": "string", "description": "write 的内容", "nullable": True},
+        "pattern": {"type": "string", "description": "list/search 的 glob", "nullable": True},
+        "recursive": {"type": "boolean", "description": "delete 是否递归", "nullable": True},
+    }
+    output_type = "string"
+
+    def forward(self, mode: str, path: str, dst: str = "", content: str = "",
+                pattern: str = "*", recursive: bool = False) -> str:
+        try:
+            mode = (mode or "").strip().lower()
+            cf = _CODE_FILES
+            if mode == "read":
+                return cf.read_file(path)
+            if mode == "write":
+                return cf.write_file(path, content)
+            if mode == "copy":
+                return cf.copy_path(path, dst)
+            if mode == "move":
+                return cf.move_path(path, dst)
+            if mode == "list":
+                return cf.list_files(path, pattern)
+            if mode == "search":
+                return cf.search(pattern, path)
+            if mode == "info":
+                return cf.info(path)
+            if mode == "delete":
+                if recursive and not require_confirm(f"递归删除 '{path}'"):
+                    return "Operation cancelled by user"
+                return cf.delete_path(path, recursive=recursive)
+            return f"Error: unknown mode '{mode}'"
+        except Exception as e:  # noqa: BLE001
+            return f"Error: {e}"
+
+
+class ScrapeTool(Tool):
+    name = "scrape"
+    description = (
+        "抓取网页文本。use_dom=false 用轻量 HTTP GET；true 经 playwright 取当前标签 DOM。"
+        "私网/loopback/凭据/非 HTTP URL 被阻断。query 聚焦提取。"
+    )
+    inputs = {
+        "url": {"type": "string", "description": "要抓取的 http(s) URL"},
+        "query": {"type": "string", "description": "聚焦关键词（可选）", "nullable": True},
+        "use_dom": {"type": "boolean", "description": "是否经 playwright 取实时 DOM", "nullable": True},
+    }
+    output_type = "string"
+
+    def forward(self, url: str, query: str = "", use_dom: bool = False) -> str:
+        try:
+            if use_dom:
+                return (
+                    "DOM 模式请改用 skill(name='playwright', ...) 取当前标签内容；"
+                    "本工具的 HTTP 模式已可用：use_dom=false。"
+                )
+            return scrape.fetch(url, query)
+        except Exception as e:  # noqa: BLE001
+            return f"Error: {e}"
+
+
+class PowerShellTool(Tool):
+    name = "powershell"
+    description = (
+        "执行任意 PowerShell 命令（全开放，高权能）。每次执行前需确认。"
+        "与沙箱 shell 工具并存，用于沙箱外的系统操作。"
+    )
+    inputs = {
+        "command": {"type": "string", "description": "要执行的 PowerShell 命令"}
+    }
+    output_type = "string"
+
+    def forward(self, command: str) -> str:
+        try:
+            if not require_confirm(f"执行 PowerShell: {command}"):
+                return "Operation cancelled by user"
+            rc, out, err = run_powershell(command)
+            if rc == 0:
+                return out.strip() or "(no output)"
+            return f"Error (rc={rc}): {err.strip() or out.strip()}"
         except Exception as e:  # noqa: BLE001
             return f"Error: {e}"

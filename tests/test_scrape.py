@@ -36,3 +36,48 @@ def test_fetch_returns_text(monkeypatch):
     monkeypatch.setattr(scrape.httpx, "get", lambda url, timeout, follow_redirects: _Resp())
     out = scrape.fetch("https://example.com")
     assert "Hi there" in out
+
+
+from unittest.mock import MagicMock
+import agent_controller.agent.tools as tools
+
+
+def test_filesystem_delete_recursive_blocked_when_confirm_denies(monkeypatch, tmp_path):
+    monkeypatch.setattr(tools, "require_confirm", lambda desc: False)
+    cf = MagicMock()
+    monkeypatch.setattr(tools, "_CODE_FILES", cf)
+    out = tools.FileSystemTool().forward(mode="delete", path="d", recursive=True)
+    cf.delete_path.assert_not_called()
+    assert "cancel" in out.lower()
+
+
+def test_filesystem_read_no_confirm(monkeypatch):
+    cf = MagicMock()
+    cf.read_file.return_value = "content"
+    monkeypatch.setattr(tools, "_CODE_FILES", cf)
+    out = tools.FileSystemTool().forward(mode="read", path="a.txt")
+    assert "content" in out
+
+
+def test_scrape_tool_delegates(monkeypatch):
+    monkeypatch.setattr(tools.scrape, "fetch", lambda url, query="": f"got:{url}")
+    out = tools.ScrapeTool().forward(url="https://example.com")
+    assert "got:https://example.com" in out
+
+
+def test_powershell_blocked_when_confirm_denies(monkeypatch):
+    monkeypatch.setattr(tools, "require_confirm", lambda desc: False)
+    ran = {"v": False}
+    monkeypatch.setattr(tools, "run_powershell",
+                        lambda cmd, timeout=30: ran.update(v=True) or (0, "", ""))
+    out = tools.PowerShellTool().forward(command="Get-Date")
+    assert ran["v"] is False
+    assert "cancel" in out.lower()
+
+
+def test_powershell_runs_when_confirm_allows(monkeypatch):
+    monkeypatch.setattr(tools, "require_confirm", lambda desc: True)
+    monkeypatch.setattr(tools, "run_powershell",
+                        lambda cmd, timeout=30: (0, "2026", ""))
+    out = tools.PowerShellTool().forward(command="Get-Date")
+    assert "2026" in out
