@@ -108,3 +108,77 @@ class Trajectory:
             steps=[TrajectoryStep.from_dict(s) for s in d.get("steps", [])],
             created_at=d.get("created_at", ""),
         )
+
+
+@dataclass
+class ExperienceSkill:
+    name: str
+    when: str
+    tags: List[str]
+    prerequisites: List[str]
+    steps: List[str]
+    source_tasks: List[str]
+    success_count: int = 0
+    failure_count: int = 0
+    created_at: str = ""
+    updated_at: str = ""
+
+    def to_dict(self) -> dict:
+        return {
+            "name": self.name,
+            "when": self.when,
+            "tags": list(self.tags),
+            "prerequisites": list(self.prerequisites),
+            "steps": list(self.steps),
+            "source_tasks": list(self.source_tasks),
+            "success_count": self.success_count,
+            "failure_count": self.failure_count,
+            "created_at": self.created_at,
+            "updated_at": self.updated_at,
+        }
+
+    @classmethod
+    def from_dict(cls, d: dict) -> "ExperienceSkill":
+        return cls(
+            name=d["name"],
+            when=d.get("when", ""),
+            tags=d.get("tags", []),
+            prerequisites=d.get("prerequisites", []),
+            steps=d.get("steps", []),
+            source_tasks=d.get("source_tasks", []),
+            success_count=d.get("success_count", 0),
+            failure_count=d.get("failure_count", 0),
+            created_at=d.get("created_at", ""),
+            updated_at=d.get("updated_at", ""),
+        )
+
+
+@dataclass
+class AntiPattern:
+    symptom: str
+    cause: str
+    workaround: str
+    tags: List[str]
+    source_task: str
+    created_at: str
+
+    def to_dict(self) -> dict:
+        return {
+            "symptom": self.symptom,
+            "cause": self.cause,
+            "workaround": self.workaround,
+            "tags": list(self.tags),
+            "source_task": self.source_task,
+            "created_at": self.created_at,
+        }
+
+    @classmethod
+    def from_dict(cls, d: dict) -> "AntiPattern":
+        return cls(
+            symptom=d["symptom"],
+            cause=d.get("cause", ""),
+            workaround=d.get("workaround", ""),
+            tags=d.get("tags", []),
+            source_task=d.get("source_task", ""),
+            created_at=d.get("created_at", ""),
+        )
