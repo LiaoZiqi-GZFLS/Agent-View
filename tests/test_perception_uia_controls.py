@@ -379,3 +379,31 @@ def test_is_scrollable_false_when_no_pattern():
             return None
     assert uc._is_scrollable(N()) is False
 
+
+def test_enumerate_full_tree_caps_items(monkeypatch):
+    class _N:
+        def __init__(self, ct, name):
+            self.ControlTypeName = ct
+            self.Name = name
+            self.BoundingRectangle = type("R", (), {
+                "left": 0, "top": 0, "right": 10, "bottom": 10})()
+            self.NativeWindowHandle = 0
+        def GetChildren(self):
+            return []
+    nodes = [
+        _N("ButtonControl", "OK"),
+        _N("ListItemControl", "a"),
+        _N("ListItemControl", "b"),
+        _N("ListItemControl", "c"),
+    ]
+    monkeypatch.setattr(uc.sys, "platform", "win32")
+    monkeypatch.setattr(uc, "_iter_nodes", lambda root: [(n, 0) for n in nodes])
+    monkeypatch.setattr(uc, "_rect_to_bbox", lambda rect, scale: (0, 0, 10, 10))
+    out = uc._build_elements(
+        root=object(), scale=1.0, with_state=False,
+        full_tree=True, scrollable=False, max_items=1,
+    )
+    types = [e.type for e in out]
+    assert types.count("button") == 1
+    assert types.count("listitem") == 1
+

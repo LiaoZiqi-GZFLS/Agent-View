@@ -333,8 +333,53 @@ def _iter_nodes(root):
                 stack.append((child, depth + 1))
 
 
+def _build_elements(root, scale, with_state, full_tree, scrollable, max_items):
+    elements: List[UIElement] = []
+    item_count = 0
+    try:
+        for node, _depth in _iter_nodes(root):
+            try:
+                control_type = node.ControlTypeName
+                name = node.Name
+                rect = node.BoundingRectangle
+            except Exception:  # noqa: BLE001
+                continue
+            classified = _classify(control_type, name, with_state, full_tree)
+            element_type = text = None
+            state = ""
+            if classified is not None:
+                element_type, text = classified
+                if element_type == "listitem":
+                    if max_items <= 0 or item_count >= max_items:
+                        continue
+                    item_count += 1
+                state = _read_state(node, element_type, with_state)
+            elif scrollable and _is_scrollable(node):
+                element_type = "scrollable"
+                text = (name or "").strip()
+                state = _scroll_state(node)
+            else:
+                continue
+            bbox = _rect_to_bbox(rect, scale)
+            if bbox is None:
+                continue
+            elements.append(
+                UIElement(
+                    type=element_type, bbox=bbox,
+                    confidence=_UIA_CONFIDENCE, text=text, state=state,
+                )
+            )
+    except Exception:  # noqa: BLE001 - never break a screenshot
+        return elements
+    return elements
+
+
 def enumerate_window_controls(
-    scale: Optional[float] = None, with_state: Optional[bool] = None
+    scale: Optional[float] = None,
+    with_state: Optional[bool] = None,
+    full_tree: Optional[bool] = None,
+    scrollable: Optional[bool] = None,
+    max_items: Optional[int] = None,
 ) -> List[UIElement]:
     """Enumerate native controls of the foreground window as UIElements.
 
@@ -351,6 +396,14 @@ def enumerate_window_controls(
             :class:`CoordinateScaler` scale. Injected by tests.
         with_state: Broaden enumeration to stateful controls and attach state.
             Defaults to ``settings.perception_uia_state``. Injected by tests.
+        full_tree: Inject the full interactive UIA tree (buttons, hyperlinks,
+            menu items, tab items, list/tree items). Defaults to
+            ``settings.perception_uia_full_tree``.
+        scrollable: Inject scrollable containers and their scroll position.
+            Defaults to ``settings.perception_uia_scrollable``.
+        max_items: Cap for list/tree items when ``full_tree`` is on.
+            ``0`` means do not inject items. Defaults to
+            ``settings.perception_uia_max_items``.
     """
     if sys.platform != "win32":
         return []
@@ -389,32 +442,11 @@ def enumerate_window_controls(
         except Exception:  # noqa: BLE001 - fall back to off
             with_state = False
 
-    elements: List[UIElement] = []
-    try:
-        for node, _depth in _iter_nodes(root):
-            try:
-                control_type = node.ControlTypeName
-                name = node.Name
-                rect = node.BoundingRectangle
-            except Exception:  # noqa: BLE001 - skip nodes that error on access
-                continue
-            classified = _classify(control_type, name, with_state)
-            if classified is None:
-                continue
-            element_type, text = classified
-            bbox = _rect_to_bbox(rect, scale)
-            if bbox is None:
-                continue
-            state = _read_state(node, element_type, with_state)
-            elements.append(
-                UIElement(
-                    type=element_type,
-                    bbox=bbox,
-                    confidence=_UIA_CONFIDENCE,
-                    text=text,
-                    state=state,
-                )
-            )
-    except Exception:  # noqa: BLE001 - never break a screenshot
-        return elements
-    return elements
+    if full_tree is None:
+        full_tree = settings.perception_uia_full_tree if settings is not None else False
+    if scrollable is None:
+        scrollable = settings.perception_uia_scrollable if settings is not None else True
+    if max_items is None:
+        max_items = settings.perception_uia_max_items if settings is not None else 0
+
+    return _build_elements(root, scale, with_state, full_tree, scrollable, max_items)
