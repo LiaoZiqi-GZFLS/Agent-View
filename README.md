@@ -105,6 +105,9 @@ python -m agent_controller.cli "打开计算器，计算 1 + 1"
 | `MCP_PLAYWRIGHT_ENABLED` | `true` | 内置 Playwright MCP server |
 | `MCP_UIA_ENABLED` | `true` | 内置 UIA MCP server（仅 Windows） |
 | `MCP_HOST_ENABLED` | `false` | 对外暴露 Agent-Controller 为 MCP host |
+| `PERCEPTION_UIA_FULL_TREE` | `false` | 注入完整 UIA 可交互树（纯 UIA 快速感知开关） |
+| `PERCEPTION_UIA_SCROLLABLE` | `true` | 注入可滚动区域 + 当前滚动位置 |
+| `PERCEPTION_UIA_MAX_ITEMS` | `0` | list/tree items 注入上限（0=不注入） |
 
 ## 测试
 
