@@ -1,4 +1,4 @@
-from typing import Literal
+from typing import Literal, Optional
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -76,6 +76,14 @@ class Settings(BaseSettings):
     planning_max_subtasks: int = 20         # hard loop ceiling
     planning_max_failures: int = 3          # consecutive subtask failures → abort
     planning_replan: bool = True            # PHP; false = plan-once
+
+    # Phase 3: experience memory + reflection
+    reflection_enabled: bool = True                  # REFLECTION_ENABLED
+    reflection_model: Optional[str] = None           # REFLECTION_MODEL
+    experience_auto_extract: bool = True             # EXPERIENCE_AUTO_EXTRACT
+    experience_skill_extract_threshold: int = 3      # EXPERIENCE_SKILL_EXTRACT_THRESHOLD
+    experience_store_path: str = "memory/experience_skills.json"  # EXPERIENCE_STORE_PATH
+    anti_patterns_path: str = "memory/anti_patterns.json"         # ANTI_PATTERNS_PATH
 
     # Code execution and file operations
     code_sandbox_mode: Literal["restricted", "confirm_each", "unrestricted"] = "restricted"
