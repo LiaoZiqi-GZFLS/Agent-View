@@ -1233,7 +1233,7 @@ class ClipboardTool(Tool):
         try:
             mode = (mode or "").strip().lower()
             if mode == "get":
-                return f"Clipboard: {self.executor.get_clipboard()}"
+                return f"Clipboard: {self.executor.get_clipboard() or ''}"
             if mode == "set":
                 self.executor.set_clipboard(text)
                 return "Clipboard set"

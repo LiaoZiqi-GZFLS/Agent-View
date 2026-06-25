@@ -4,11 +4,7 @@ from __future__ import annotations
 
 import sys
 
-from agent_controller.action.shell_ps import run_powershell
-
-
-def _escape(s: str) -> str:
-    return (s or "").replace("'", "''")
+from agent_controller.action.shell_ps import ps_escape as _escape, run_powershell
 
 
 def notify(title: str, message: str) -> bool:
