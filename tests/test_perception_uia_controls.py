@@ -334,3 +334,21 @@ def test_uia_perception_settings_defaults():
     assert settings.perception_uia_scrollable is True
     assert settings.perception_uia_max_items == 0
 
+
+from agent_controller.perception import uia_controls as uc
+
+
+def test_classify_full_tree_includes_hyperlink_and_menuitem():
+    assert uc._classify("HyperlinkControl", "登录", full_tree=True) == ("button", "登录")
+    assert uc._classify("MenuItemControl", "文件", full_tree=True) == ("button", "文件")
+    assert uc._classify("TabItemControl", "常规", full_tree=True) == ("button", "常规")
+
+
+def test_classify_items_marked_as_listitem_type():
+    assert uc._classify("ListItemControl", "行1", full_tree=True) == ("listitem", "行1")
+    assert uc._classify("TreeItemControl", "节点", full_tree=True) == ("listitem", "节点")
+
+
+def test_classify_full_tree_off_keeps_lean_behavior():
+    assert uc._classify("HyperlinkControl", "x", full_tree=False) is None
+

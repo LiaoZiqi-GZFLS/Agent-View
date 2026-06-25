@@ -92,7 +92,7 @@ def _rect_to_bbox(rect, scale: float) -> Optional[Tuple[int, int, int, int]]:
     )
 
 
-def _classify(control_type: str, name: str, with_state: bool = False) -> Optional[Tuple[str, str]]:
+def _classify(control_type: str, name: str, with_state: bool = False, full_tree: bool = False) -> Optional[Tuple[str, str]]:
     """Map a UIA control to an (element_type, text) pair, or None to skip.
 
     The default set is the controls the *visual* path struggles with: scrollbars,
@@ -121,6 +121,14 @@ def _classify(control_type: str, name: str, with_state: bool = False) -> Optiona
             return ("input", name or "")
         if control_type == "ComboBox":
             return ("combobox", name or "")
+    if full_tree:
+        label = (name or "").strip()
+        ct = control_type or ""
+        if ct in ("Button", "Hyperlink", "MenuItem",
+                  "TabItem", "SplitButton"):
+            return ("button", label)
+        if ct in ("ListItem", "TreeItem"):
+            return ("listitem", label)
     return None
 
 
