@@ -56,3 +56,39 @@ def test_list_windows_returns_tuples_on_windows():
     assert isinstance(out, list)
     if out:
         assert isinstance(out[0][0], int) and isinstance(out[0][1], str)
+
+
+import agent_controller.agent.tools as tools
+
+
+def test_app_tool_list(monkeypatch):
+    monkeypatch.setattr(tools.window, "list_windows", lambda: [(1, "Notepad")])
+    out = tools.AppTool().forward(mode="list")
+    assert "Notepad" in out
+
+
+def test_app_tool_switch(monkeypatch):
+    called = {}
+    monkeypatch.setattr(tools.window, "focus_window",
+                        lambda t: called.setdefault("t", t) or True)
+    out = tools.AppTool().forward(mode="switch", name="Calc")
+    assert called["t"] == "Calc"
+    assert "switch" in out.lower() or "Calc" in out
+
+
+def test_process_kill_blocked_when_confirm_denies(monkeypatch):
+    monkeypatch.setattr(tools, "require_confirm", lambda desc: False)
+    killed = {"v": False}
+    monkeypatch.setattr(tools.process, "kill_process",
+                        lambda pid=None, name=None: killed.update(v=True) or True)
+    out = tools.ProcessTool().forward(mode="kill", pid=42)
+    assert killed["v"] is False
+    assert "cancel" in out.lower()
+
+
+def test_process_kill_runs_when_confirm_allows(monkeypatch):
+    monkeypatch.setattr(tools, "require_confirm", lambda desc: True)
+    monkeypatch.setattr(tools.process, "kill_process",
+                        lambda pid=None, name=None: True)
+    out = tools.ProcessTool().forward(mode="kill", pid=42)
+    assert "42" in out

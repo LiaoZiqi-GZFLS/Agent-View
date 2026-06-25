@@ -2,6 +2,8 @@ from datetime import datetime
 import json
 from smolagents import Tool
 
+from agent_controller.action import window, process
+from agent_controller.agent.confirm import require_confirm
 from agent_controller.action.executor import ActionExecutor
 from agent_controller.agent.verify import classify_change, describe_change
 from agent_controller.config import settings
@@ -1033,13 +1035,45 @@ class MultiSelectTool(Tool):
             return f"Error: {exc}"
 
 
-class MultiEditTool(Tool):
-    name = "multi_edit"
-    description = "批量编辑多个输入框。每个条目为 [target, text] 对，先点击聚焦再输入文本。"
+class AppTool(Tool):
+    name = "app"
+    description = (
+        "窗口与应用管理：启动应用、切换窗口、调整窗口大小、列出当前可见窗口。"
+    )
     inputs = {
-        "edits": {
-            "type": "array",
-            "description": "编辑列表，每项为 [target, text] 数组",
+        "mode": {
+            "type": "string",
+            "description": "模式：launch / switch / resize / list",
+        },
+        "name": {
+            "type": "string",
+            "description": "应用名称或窗口标题（launch/switch/resize 用）",
+            "default": "",
+            "nullable": True,
+        },
+        "x": {
+            "type": "integer",
+            "description": "resize 时窗口左上角 x",
+            "default": 0,
+            "nullable": True,
+        },
+        "y": {
+            "type": "integer",
+            "description": "resize 时窗口左上角 y",
+            "default": 0,
+            "nullable": True,
+        },
+        "width": {
+            "type": "integer",
+            "description": "resize 时窗口宽度",
+            "default": 800,
+            "nullable": True,
+        },
+        "height": {
+            "type": "integer",
+            "description": "resize 时窗口高度",
+            "default": 600,
+            "nullable": True,
         },
     }
     output_type = "string"
@@ -1048,31 +1082,87 @@ class MultiEditTool(Tool):
         super().__init__()
         self.executor = _EXECUTOR
 
-    def forward(self, edits: list) -> str:
+    def forward(
+        self,
+        mode: str,
+        name: str = "",
+        x: int = 0,
+        y: int = 0,
+        width: int = 800,
+        height: int = 600,
+    ) -> str:
         try:
-            done = 0
-            failed = []
-            for item in edits:
-                if not isinstance(item, (list, tuple)) or len(item) < 2:
-                    failed.append(str(item))
-                    continue
-                target = item[0]
-                text = "" if item[1] is None else str(item[1])
-                try:
-                    rep = get_screen_representation()
-                    g = ground_target(rep, target, window=rep.window)
-                    if g is None:
-                        failed.append(target)
-                        continue
-                    cx, cy, element = g
-                    self.executor.click(cx, cy, ui_element=element)
-                    self.executor.type_text(text, ui_element=element)
-                    done += 1
-                except Exception:  # noqa: BLE001 - 单项失败不拖垮整批
-                    failed.append(target)
-            msg = f"Edited {done} field(s)"
-            if failed:
-                msg += f"; could not resolve: {failed}"
-            return msg
+            if mode == "launch":
+                self.executor.launch_app(name)
+                _record_step(TrajectoryStep(tool="app", app_name=name))
+                return f"Launched application '{name}'"
+            if mode == "switch":
+                ok = window.focus_window(name)
+                _record_step(TrajectoryStep(tool="app", app_name=name))
+                return f"Switched to window '{name}'" if ok else f"Window '{name}' not found"
+            if mode == "resize":
+                ok = window.resize_window(name, x, y, width, height)
+                _record_step(TrajectoryStep(tool="app", app_name=name))
+                return f"Resized window '{name or '(foreground)'}' to ({x},{y},{width},{height})" if ok else f"Window '{name or '(foreground)'}' not found"
+            if mode == "list":
+                wins = window.list_windows()
+                lines = [f"Visible windows ({len(wins)}):"]
+                for hwnd, title in wins[:50]:
+                    lines.append(f"  [{hwnd}] {title}")
+                return "\n".join(lines)
+            return f"Error: unknown mode '{mode}'"
+        except Exception as exc:  # noqa: BLE001
+            return f"Error: {exc}"
+
+
+class ProcessTool(Tool):
+    name = "process"
+    description = (
+        "进程管理：列出系统进程（CPU/内存占用）或终止指定进程。"
+        "kill 模式受危险工具确认门控保护。"
+    )
+    inputs = {
+        "mode": {
+            "type": "string",
+            "description": "模式：list / kill",
+        },
+        "pid": {
+            "type": "integer",
+            "description": "kill 时指定进程 PID",
+            "default": None,
+            "nullable": True,
+        },
+        "name": {
+            "type": "string",
+            "description": "kill 时指定进程名称（与 pid 二选一）",
+            "default": "",
+            "nullable": True,
+        },
+    }
+    output_type = "string"
+
+    def forward(
+        self,
+        mode: str,
+        pid: int = None,
+        name: str = "",
+    ) -> str:
+        try:
+            if mode == "list":
+                procs = process.list_processes()
+                lines = [f"Top processes (sorted by memory, showing up to 30):"]
+                for p in procs[:30]:
+                    lines.append(
+                        f"  [{p.get('pid')}] {p.get('name')}  CPU={p.get('cpu_percent')}  MEM={p.get('memory_percent')}"
+                    )
+                return "\n".join(lines)
+            if mode == "kill":
+                desc = f"终止进程 pid={pid}" if pid else f"终止进程 name={name}"
+                if not require_confirm(desc):
+                    return "Operation cancelled by user"
+                ok = process.kill_process(pid=pid, name=name or None)
+                _record_step(TrajectoryStep(tool="process", target=str(pid) if pid else None, app_name=name))
+                return f"Killed process pid={pid} name={name}" if ok else f"Failed to kill process pid={pid} name={name}"
+            return f"Error: unknown mode '{mode}'"
         except Exception as exc:  # noqa: BLE001
             return f"Error: {exc}"
