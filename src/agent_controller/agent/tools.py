@@ -926,7 +926,7 @@ class WaitForTool(Tool):
     inputs = {
         "kind": {
             "type": "string",
-            "description": "等待类型：text / element / window",
+            "description": "等待类型：text / element / window（focus 等同 element）",
         },
         "value": {
             "type": "string",
@@ -956,6 +956,9 @@ class WaitForTool(Tool):
             kind = kind.lower()
             if kind == "focus":
                 kind = "element"
+            timeout = float(timeout)
+            # 防止 interval<=0 时 elapsed 不前进而死循环挂起。
+            interval = max(float(interval), 0.01)
             elapsed = 0.0
             while True:
                 try:
@@ -985,7 +988,7 @@ class WaitForTool(Tool):
 
 class MultiSelectTool(Tool):
     name = "multi_select"
-    description = "批量选择多个目标元素。对每个目标点击；press_ctrl=True 时先发送 ctrl 再点击（近似多选）。"
+    description = "批量点击多个目标元素。press_ctrl=True 时在每次点击前发送一次 Ctrl 作为多选触发的近似（executor 暂无按住语义，跨点击保持需后续扩展）。"
     inputs = {
         "targets": {
             "type": "array",
@@ -1009,16 +1012,19 @@ class MultiSelectTool(Tool):
             done = 0
             failed = []
             for target in targets:
-                rep = get_screen_representation()
-                g = ground_target(rep, target, window=rep.window)
-                if g is None:
+                try:
+                    rep = get_screen_representation()
+                    g = ground_target(rep, target, window=rep.window)
+                    if g is None:
+                        failed.append(target)
+                        continue
+                    cx, cy, element = g
+                    if press_ctrl:
+                        self.executor.hotkey(["ctrl"])
+                    self.executor.click(cx, cy, ui_element=element)
+                    done += 1
+                except Exception:  # noqa: BLE001 - 单项失败不拖垮整批
                     failed.append(target)
-                    continue
-                cx, cy, element = g
-                if press_ctrl:
-                    self.executor.hotkey(["ctrl"])
-                self.executor.click(cx, cy, ui_element=element)
-                done += 1
             msg = f"Selected {done} target(s)"
             if failed:
                 msg += f"; could not resolve: {failed}"
@@ -1050,16 +1056,20 @@ class MultiEditTool(Tool):
                 if not isinstance(item, (list, tuple)) or len(item) < 2:
                     failed.append(str(item))
                     continue
-                target, text = item[0], item[1]
-                rep = get_screen_representation()
-                g = ground_target(rep, target, window=rep.window)
-                if g is None:
+                target = item[0]
+                text = "" if item[1] is None else str(item[1])
+                try:
+                    rep = get_screen_representation()
+                    g = ground_target(rep, target, window=rep.window)
+                    if g is None:
+                        failed.append(target)
+                        continue
+                    cx, cy, element = g
+                    self.executor.click(cx, cy, ui_element=element)
+                    self.executor.type_text(text, ui_element=element)
+                    done += 1
+                except Exception:  # noqa: BLE001 - 单项失败不拖垮整批
                     failed.append(target)
-                    continue
-                cx, cy, element = g
-                self.executor.click(cx, cy, ui_element=element)
-                self.executor.type_text(text, ui_element=element)
-                done += 1
             msg = f"Edited {done} field(s)"
             if failed:
                 msg += f"; could not resolve: {failed}"

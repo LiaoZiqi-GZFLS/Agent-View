@@ -100,3 +100,38 @@ def test_multi_edit_types_each(monkeypatch):
     out = tools.MultiEditTool().forward([["in1", "hello"], ["in2", "world"]])
     assert ex.type_text.call_count == 2
     assert "2" in out
+
+
+def test_multi_select_per_item_failure_does_not_abort(monkeypatch):
+    ex = MagicMock()
+    monkeypatch.setattr(tools, "_EXECUTOR", ex)
+    monkeypatch.setattr(tools, "get_screen_representation", lambda: _fake_rep())
+
+    def _ground(rep, t, window=None):
+        if t == "boom":
+            raise RuntimeError("ground exploded")
+        return (1, 1, None)
+
+    monkeypatch.setattr(tools, "ground_target", _ground)
+    out = tools.MultiSelectTool().forward(["ok1", "boom", "ok2"])
+    assert ex.click.call_count == 2          # both good targets clicked
+    assert "Selected 2 target(s)" in out
+    assert "boom" in out                      # failure surfaced, not raised
+
+
+def test_multi_edit_coerces_non_string_text(monkeypatch):
+    ex = MagicMock()
+    monkeypatch.setattr(tools, "_EXECUTOR", ex)
+    monkeypatch.setattr(tools, "get_screen_representation", lambda: _fake_rep())
+    monkeypatch.setattr(tools, "ground_target", lambda rep, t, window=None: (1, 1, None))
+    tools.MultiEditTool().forward([["in1", 123]])
+    typed = ex.type_text.call_args[0][0]
+    assert typed == "123"                      # int coerced to str
+
+
+def test_shortcut_tool_empty_returns_error(monkeypatch):
+    ex = MagicMock()
+    monkeypatch.setattr(tools, "_EXECUTOR", ex)
+    out = tools.ShortcutTool().forward("+ +")
+    assert "empty shortcut" in out
+    ex.hotkey.assert_not_called()
