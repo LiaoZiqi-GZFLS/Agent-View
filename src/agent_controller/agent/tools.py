@@ -1348,13 +1348,14 @@ class FileSystemTool(Tool):
 class ScrapeTool(Tool):
     name = "scrape"
     description = (
-        "抓取网页文本。use_dom=false 用轻量 HTTP GET；true 经 playwright 取当前标签 DOM。"
-        "私网/loopback/凭据/非 HTTP URL 被阻断。query 聚焦提取。"
+        "抓取网页文本（轻量 HTTP GET）。私网/loopback/凭据/非 HTTP URL 被阻断，"
+        "重定向逐跳复检。query 聚焦提取。"
+        "use_dom=true 不在本工具实现——需要实时 DOM 请改用 skill(name='playwright')。"
     )
     inputs = {
         "url": {"type": "string", "description": "要抓取的 http(s) URL"},
         "query": {"type": "string", "description": "聚焦关键词（可选）", "nullable": True},
-        "use_dom": {"type": "boolean", "description": "是否经 playwright 取实时 DOM", "nullable": True},
+        "use_dom": {"type": "boolean", "description": "true 时返回改用 playwright 的提示（DOM 未在本工具实现）", "nullable": True},
     }
     output_type = "string"
 

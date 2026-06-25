@@ -38,6 +38,37 @@ def test_fetch_returns_text(monkeypatch):
     assert "Hi there" in out
 
 
+def test_block_ipv6_unspecified_and_loopback():
+    # `::` (IPv6 0.0.0.0) and `::1` must both be blocked.
+    assert scrape.is_blocked_url("http://[::]/") is True
+    assert scrape.is_blocked_url("http://[::1]/") is True
+
+
+def test_block_numeric_ip_literals():
+    # Decimal/octal/hex encodings of 127.0.0.1 must resolve+block even if DNS
+    # never runs (inet_aton normalisation).
+    assert scrape.is_blocked_url("http://2130706433/") is True   # decimal
+    assert scrape.is_blocked_url("http://0x7f000001/") is True   # hex
+    assert scrape.is_blocked_url("http://127.1/") is True        # short form
+
+
+def test_fetch_blocks_redirect_into_private_host(monkeypatch):
+    # A public first hop that 302-redirects to loopback must be blocked at the
+    # redirect hop, not followed.
+    class _Redirect:
+        is_redirect = True
+        headers = {"location": "http://127.0.0.1/admin"}
+        def raise_for_status(self): pass
+
+    monkeypatch.setattr(
+        scrape.httpx, "get",
+        lambda url, timeout, follow_redirects: _Redirect(),
+    )
+    out = scrape.fetch("http://public-host.example/start")
+    assert "blocked" in out.lower()
+    assert "127.0.0.1" in out
+
+
 from unittest.mock import MagicMock
 import agent_controller.agent.tools as tools
 

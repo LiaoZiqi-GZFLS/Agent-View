@@ -104,6 +104,13 @@ class CodeFiles:
             return f"Error moving '{src}': {e}"
 
     def delete_path(self, path: str, recursive: bool = False) -> str:
+        """Delete a file, or a directory (``recursive=True`` ⇒ ``rmtree``).
+
+        Security: this library method is NOT self-gating. ``recursive=True`` can
+        wipe an entire subtree, so callers exposing it to an LLM/agent must gate
+        it behind confirmation first — ``FileSystemTool`` does this via
+        ``require_confirm``. Do not call recursively from un-gated contexts.
+        """
         try:
             target = self._resolve(path)
             if not target.exists():
