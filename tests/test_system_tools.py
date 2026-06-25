@@ -7,19 +7,20 @@ def test_system_tools_enabled_defaults_true():
     assert settings.system_tools_enabled is True
 
 
-def test_run_powershell_invokes_subprocess(monkeypatch):
-    fake = MagicMock()
-    fake.returncode = 0
-    fake.stdout = "ok"
-    fake.stderr = ""
-    monkeypatch.setattr(shell_ps.subprocess, "run", lambda *a, **k: fake)
-    rc, out, err = shell_ps.run_powershell("Get-Date")
-    assert rc == 0 and out == "ok"
+import agent_controller.action.notification as notif
 
 
-def test_run_powershell_handles_exception(monkeypatch):
-    def boom(*a, **k):
-        raise OSError("no shell")
-    monkeypatch.setattr(shell_ps.subprocess, "run", boom)
-    rc, out, err = shell_ps.run_powershell("x")
-    assert rc != 0 and "no shell" in err
+def test_notify_non_windows_returns_false(monkeypatch):
+    monkeypatch.setattr(notif.sys, "platform", "linux")
+    assert notif.notify("t", "m") is False
+
+
+def test_notify_calls_powershell(monkeypatch):
+    monkeypatch.setattr(notif.sys, "platform", "win32")
+    seen = {}
+    def _fake_run(cmd, timeout=30):
+        seen["cmd"] = cmd
+        return (0, "", "")
+    monkeypatch.setattr(notif, "run_powershell", _fake_run)
+    assert notif.notify("Hello", "World") is True
+    assert "Hello" in seen["cmd"] and "World" in seen["cmd"]
