@@ -26,6 +26,9 @@ from agent_controller.agent.tools import (
     LaunchAppTool,
     LongPressTool,
     LookTool,
+    MoveTool,
+    MultiEditTool,
+    MultiSelectTool,
     PressTool,
     RecallTool,
     RestoreTool,
@@ -33,9 +36,12 @@ from agent_controller.agent.tools import (
     ReadFileTool,
     ScrollTool,
     ShellTool,
+    ShortcutTool,
     SkillTool,
     ScreenshotTool,
     TypeTool,
+    WaitForTool,
+    WaitTool,
     WriteFileTool,
 )
 from agent_controller.agent.confirm import default_confirmer, set_confirmer
@@ -162,6 +168,11 @@ def create_agent() -> CodeAgent:
         CompactTool(),
         ContextTool(),
     ]
+    if settings.input_tools_enabled:
+        tools += [
+            MoveTool(), ShortcutTool(), WaitTool(),
+            WaitForTool(), MultiSelectTool(), MultiEditTool(),
+        ]
     return CodeAgent(tools=tools, model=model, instructions=INSTRUCTIONS)
 
 
