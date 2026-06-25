@@ -182,3 +182,10 @@ class AntiPattern:
             source_task=d.get("source_task", ""),
             created_at=d.get("created_at", ""),
         )
+
+
+@dataclass
+class ExperienceRecallResult:
+    skills: List[ExperienceSkill] = field(default_factory=list)
+    trajectories: List[Trajectory] = field(default_factory=list)
+    anti_patterns: List[AntiPattern] = field(default_factory=list)

@@ -37,3 +37,13 @@ def test_one_character_difference_still_high():
     # Actual bigram-Jaccard for this pair is ~0.636, so 0.6 is a safe threshold.
     score = task_similarity("打开计算器，计算1加1", "打开计算器，计算2加1")
     assert score > 0.6
+
+
+from agent_controller.memory.similarity import tag_overlap_score
+
+
+def test_tag_overlap_score():
+    assert tag_overlap_score(["a", "b"], ["b", "c"]) == 1 / 3
+    assert tag_overlap_score(["a"], ["b"]) == 0.0
+    assert tag_overlap_score([], ["a"]) == 0.0
+    assert tag_overlap_score(["a", "a"], ["a"]) == 1.0

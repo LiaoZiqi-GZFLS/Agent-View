@@ -3,6 +3,7 @@
 Zero-dependency character bigram + Jaccard. Works for Chinese without
 segmentation and stays fully offline.
 """
+from typing import List
 
 
 def _bigrams(text: str) -> set:
@@ -25,3 +26,14 @@ def task_similarity(a: str, b: str) -> float:
     intersection = len(grams_a & grams_b)
     union = len(grams_a | grams_b)
     return intersection / union
+
+
+def tag_overlap_score(a: List[str], b: List[str]) -> float:
+    """Jaccard overlap between two tag sets."""
+    if not a or not b:
+        return 0.0
+    set_a = set(a)
+    set_b = set(b)
+    intersection = len(set_a & set_b)
+    union = len(set_a | set_b)
+    return intersection / union if union else 0.0
