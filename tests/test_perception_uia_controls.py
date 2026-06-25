@@ -327,3 +327,10 @@ def test_enumerate_without_state_skips_stateful_controls(monkeypatch):
     elements = enumerate_window_controls(scale=1.0, with_state=False)
     assert all(e.type != "checkbox" for e in elements)
 
+
+def test_uia_perception_settings_defaults():
+    from agent_controller.config import settings
+    assert settings.perception_uia_full_tree is False
+    assert settings.perception_uia_scrollable is True
+    assert settings.perception_uia_max_items == 0
+

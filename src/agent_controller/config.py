@@ -33,6 +33,11 @@ class Settings(BaseSettings):
     # markup. Windows-only, best-effort; off => the 3-control path above, no state.
     perception_uia_state: bool = True
 
+    # Windows-MCP 感知增强：完整 UIA 树 + 可滚动区域。
+    perception_uia_full_tree: bool = False   # 注入完整可交互树（默认仅精简补漏）
+    perception_uia_scrollable: bool = True   # 注入可滚动容器 + 滚动位置
+    perception_uia_max_items: int = 0        # list/tree items 注入上限（0=不注入 items）
+
     # OCR
     ocr_backend: Literal["paddleocr", "easyocr"] = "paddleocr"
 
