@@ -888,7 +888,9 @@ class ShortcutTool(Tool):
 
     def forward(self, keys: str) -> str:
         try:
-            parts = [k.strip() for k in keys.split("+")]
+            parts = [k.strip() for k in keys.split("+") if k.strip()]
+            if not parts:
+                return "Error: empty shortcut"
             self.executor.hotkey(parts)
             return f"Sent shortcut '{keys}'"
         except Exception as exc:  # noqa: BLE001
