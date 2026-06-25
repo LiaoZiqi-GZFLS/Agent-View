@@ -78,3 +78,25 @@ def test_wait_for_element_uses_ground_target(monkeypatch):
     monkeypatch.setattr(tools, "ground_target", lambda rep, t, window=None: (1, 1, None))
     out = tools.WaitForTool().forward("element", "btn_1", timeout=1, interval=0.1)
     assert "found" in out
+
+
+def test_multi_select_clicks_each(monkeypatch):
+    ex = MagicMock()
+    monkeypatch.setattr(tools, "_EXECUTOR", ex)
+    monkeypatch.setattr(tools, "get_screen_representation", lambda: _fake_rep())
+    coords = iter([(1, 1, None), (2, 2, None)])
+    monkeypatch.setattr(tools, "ground_target", lambda rep, t, window=None: next(coords))
+    out = tools.MultiSelectTool().forward(["a", "b"], press_ctrl=True)
+    assert ex.click.call_count == 2
+    assert "2" in out
+
+
+def test_multi_edit_types_each(monkeypatch):
+    ex = MagicMock()
+    monkeypatch.setattr(tools, "_EXECUTOR", ex)
+    monkeypatch.setattr(tools, "get_screen_representation", lambda: _fake_rep())
+    coords = iter([(1, 1, None), (2, 2, None)])
+    monkeypatch.setattr(tools, "ground_target", lambda rep, t, window=None: next(coords))
+    out = tools.MultiEditTool().forward([["in1", "hello"], ["in2", "world"]])
+    assert ex.type_text.call_count == 2
+    assert "2" in out

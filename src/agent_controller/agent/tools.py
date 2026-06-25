@@ -979,3 +979,88 @@ class WaitForTool(Tool):
                 elapsed += interval
         except Exception as exc:  # noqa: BLE001
             return f"Error: {exc}"
+
+
+class MultiSelectTool(Tool):
+    name = "multi_select"
+    description = "批量选择多个目标元素。对每个目标点击；press_ctrl=True 时先发送 ctrl 再点击（近似多选）。"
+    inputs = {
+        "targets": {
+            "type": "array",
+            "description": "目标列表：元素 ID、文本标签或 x,y 坐标数组",
+        },
+        "press_ctrl": {
+            "type": "boolean",
+            "description": "是否按住 Ctrl 进行多选",
+            "default": False,
+            "nullable": True,
+        },
+    }
+    output_type = "string"
+
+    def __init__(self):
+        super().__init__()
+        self.executor = _EXECUTOR
+
+    def forward(self, targets: list, press_ctrl: bool = False) -> str:
+        try:
+            done = 0
+            failed = []
+            for target in targets:
+                rep = get_screen_representation()
+                g = ground_target(rep, target, window=rep.window)
+                if g is None:
+                    failed.append(target)
+                    continue
+                cx, cy, element = g
+                if press_ctrl:
+                    self.executor.hotkey(["ctrl"])
+                self.executor.click(cx, cy, ui_element=element)
+                done += 1
+            msg = f"Selected {done} target(s)"
+            if failed:
+                msg += f"; could not resolve: {failed}"
+            return msg
+        except Exception as exc:  # noqa: BLE001
+            return f"Error: {exc}"
+
+
+class MultiEditTool(Tool):
+    name = "multi_edit"
+    description = "批量编辑多个输入框。每个条目为 [target, text] 对，先点击聚焦再输入文本。"
+    inputs = {
+        "edits": {
+            "type": "array",
+            "description": "编辑列表，每项为 [target, text] 数组",
+        },
+    }
+    output_type = "string"
+
+    def __init__(self):
+        super().__init__()
+        self.executor = _EXECUTOR
+
+    def forward(self, edits: list) -> str:
+        try:
+            done = 0
+            failed = []
+            for item in edits:
+                if not isinstance(item, (list, tuple)) or len(item) < 2:
+                    failed.append(str(item))
+                    continue
+                target, text = item[0], item[1]
+                rep = get_screen_representation()
+                g = ground_target(rep, target, window=rep.window)
+                if g is None:
+                    failed.append(target)
+                    continue
+                cx, cy, element = g
+                self.executor.click(cx, cy, ui_element=element)
+                self.executor.type_text(text, ui_element=element)
+                done += 1
+            msg = f"Edited {done} field(s)"
+            if failed:
+                msg += f"; could not resolve: {failed}"
+            return msg
+        except Exception as exc:  # noqa: BLE001
+            return f"Error: {exc}"
