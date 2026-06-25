@@ -16,6 +16,7 @@ from smolagents import CodeAgent, LiteLLMModel
 
 from agent_controller.agent.tools import (
     AppTool,
+    ClipboardTool,
     CheckpointTool,
     ClickTool,
     CodeTool,
@@ -30,9 +31,11 @@ from agent_controller.agent.tools import (
     MoveTool,
     MultiEditTool,
     MultiSelectTool,
+    NotificationTool,
     PressTool,
     ProcessTool,
     RecallTool,
+    RegistryTool,
     RestoreTool,
     RunTestsTool,
     ReadFileTool,
@@ -177,6 +180,8 @@ def create_agent() -> CodeAgent:
         ]
     if settings.window_tools_enabled:
         tools += [AppTool(), ProcessTool()]
+    if settings.system_tools_enabled:
+        tools += [ClipboardTool(), NotificationTool(), RegistryTool()]
     return CodeAgent(tools=tools, model=model, instructions=INSTRUCTIONS)
 
 

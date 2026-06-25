@@ -110,6 +110,7 @@ python -m agent_controller.cli "打开计算器，计算 1 + 1"
 | `PERCEPTION_UIA_MAX_ITEMS` | `0` | list/tree items 注入上限（0=不注入） |
 | `INPUT_TOOLS_ENABLED` | `true` | Move/Shortcut/Wait/WaitFor/Multi* 输入工具组 |
 | `WINDOW_TOOLS_ENABLED` | `true` | App（启动/切换/缩放/列窗）+ Process（列举/终止）工具组 |
+| `SYSTEM_TOOLS_ENABLED` | `true` | Clipboard/Notification/Registry 工具组 |
 | `DANGEROUS_TOOLS_CONFIRM` | `true` | 危险工具逐次确认；`false`=信任环境全放行 |
 
 ## 测试
