@@ -25,17 +25,20 @@ def test_extractor_creates_skill_when_threshold_met():
         _traj("打开计算器", ["calc"]),
         _traj("用计算器算 1+1", ["calc"]),
     ]
-    skills = extractor.extract(trajs)
+    skills, tapped = extractor.extract(trajs)
     assert len(skills) == 1
     assert skills[0].name == "打开计算器"
     assert skills[0].tags == ["calc"]
+    assert len(tapped) == 2
+    assert all(t.tapped for t in tapped)
 
 
 def test_extractor_returns_empty_below_threshold():
     extractor = ExperienceSkillExtractor(threshold=3)
     trajs = [_traj("打开计算器", ["calc"])]
-    skills = extractor.extract(trajs)
+    skills, tapped = extractor.extract(trajs)
     assert skills == []
+    assert tapped == []
 
 
 def test_extractor_skips_already_tapped_trajectories():
@@ -45,5 +48,6 @@ def test_extractor_skips_already_tapped_trajectories():
         _traj("a", ["calc"], tapped=True),
         _traj("b", ["calc"]),
     ]
-    skills = extractor.extract(trajs)
+    skills, tapped = extractor.extract(trajs)
     assert skills == []
+    assert tapped == []

@@ -7,9 +7,8 @@ from agent_controller.agent.verify import classify_change, describe_change
 from agent_controller.config import settings
 from agent_controller.memory.models import TrajectoryStep
 from agent_controller.memory.recorder import get_current_recorder
-from agent_controller.memory.store import MemoryStore
 from agent_controller.memory.experience import ExperienceStore
-from agent_controller.memory.recall import get_recall_strategy, render_experience, render_markup
+from agent_controller.memory.recall import render_experience
 from agent_controller.recovery.models import Checkpoint
 from agent_controller.recovery.stack import get_current_stack
 
@@ -456,6 +455,7 @@ class RecallTool(Tool):
                 limit_skills=2,
                 limit_trajs=settings.memory_recall_limit,
                 limit_anti=1,
+                strategy=settings.memory_recall_strategy,
             )
         except Exception:  # noqa: BLE001
             return "（暂无历史记忆）"

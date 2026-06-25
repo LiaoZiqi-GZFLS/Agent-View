@@ -31,3 +31,12 @@ def test_reflect_detects_failure_from_error():
     assert "failure" in called["prompt"] or "error" in called["prompt"].lower()
     assert anti is not None
     assert anti.symptom == "权限不足"
+
+
+def test_reflect_failure_with_invalid_json_returns_no_anti_pattern():
+    engine = ReflectionEngine(model="test", api_key="x", base_url="")
+    engine._complete = lambda prompt, system: "not json"
+    reflection, tags, anti = engine.reflect("打开计算器", [], RuntimeError("权限不足"))
+    assert reflection == ""
+    assert tags == []
+    assert anti is None

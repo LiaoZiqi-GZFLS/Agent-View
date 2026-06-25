@@ -33,6 +33,11 @@ class ExperienceStore:
     def load_trajectories(self) -> List[Trajectory]:
         return self._traj_store.load()
 
+    def recent_trajectories(self, limit: int) -> List[Trajectory]:
+        """Newest-first trajectories, regardless of task similarity."""
+        entries = self.load_trajectories()
+        return sorted(entries, key=lambda t: t.created_at, reverse=True)[:limit]
+
     def add_skill(self, skill: ExperienceSkill) -> None:
         skills = self.load_skills()
         skills = [s for s in skills if s.name != skill.name]
@@ -71,12 +76,21 @@ class ExperienceStore:
         limit_skills: int = 2,
         limit_trajs: int = 3,
         limit_anti: int = 1,
+        strategy: str = "similarity",
     ) -> ExperienceRecallResult:
-        """Return relevant skills, trajectories, and anti-patterns for the task."""
+        """Return relevant skills, trajectories, and anti-patterns for the task.
+
+        ``strategy`` controls trajectory selection: ``similarity`` (default)
+        ranks by task similarity; ``recent`` returns the newest trajectories.
+        Skills and anti-patterns are always ranked by relevance.
+        """
         query_tags = context.split() if context else []
 
         skills = self._ranked_skills(task, query_tags)[:limit_skills]
-        trajs = self._ranked_trajectories(task)[:limit_trajs]
+        if strategy == "recent":
+            trajs = self.recent_trajectories(limit_trajs)
+        else:
+            trajs = self._ranked_trajectories(task)[:limit_trajs]
         anti = self._ranked_anti_patterns(task, query_tags)[:limit_anti]
 
         return ExperienceRecallResult(skills=skills, trajectories=trajs, anti_patterns=anti)

@@ -28,7 +28,7 @@ class ReflectionEngine:
             raw = self._complete(prompt, system=self._system_prompt())
             reflection, tags, workaround = self._parse(raw)
             anti = None
-            if error is not None:
+            if error is not None and (reflection or workaround):
                 anti = AntiPattern(
                     symptom=str(error),
                     cause=reflection,

@@ -185,7 +185,10 @@ def test_recall_empty_store_returns_notice(tmp_path):
     with patch("agent_controller.agent.tools.settings") as st:
         st.memory_enabled = True
         st.memory_path = str(tmp_path / "empty.json")
+        st.experience_store_path = str(tmp_path / "skills.json")
+        st.anti_patterns_path = str(tmp_path / "anti.json")
         st.memory_recall_limit = 5
+        st.memory_recall_strategy = "similarity"
         out = tool.forward("任何任务")
     assert "暂无历史记忆" in out
 
@@ -202,7 +205,10 @@ def test_recall_returns_markup_for_stored(tmp_path):
     with patch("agent_controller.agent.tools.settings") as st:
         st.memory_enabled = True
         st.memory_path = p
+        st.experience_store_path = str(tmp_path / "skills.json")
+        st.anti_patterns_path = str(tmp_path / "anti.json")
         st.memory_recall_limit = 5
+        st.memory_recall_strategy = "similarity"
         out = tool.forward("open calc")
     assert "open calc" in out
     assert "btn_1" in out
@@ -211,10 +217,13 @@ def test_recall_returns_markup_for_stored(tmp_path):
 def test_recall_exception_returns_notice():
     tool = RecallTool()
     with patch("agent_controller.agent.tools.settings") as st, \
-         patch("agent_controller.agent.tools.get_recall_strategy", side_effect=RuntimeError("boom")):
+         patch("agent_controller.agent.tools.ExperienceStore", side_effect=RuntimeError("boom")):
         st.memory_enabled = True
         st.memory_path = "ignored.json"
+        st.experience_store_path = "skills.json"
+        st.anti_patterns_path = "anti.json"
         st.memory_recall_limit = 5
+        st.memory_recall_strategy = "similarity"
         out = tool.forward("任何任务")
     assert "暂无历史记忆" in out
 
@@ -366,7 +375,8 @@ def test_recall_tool_uses_experience_store_by_default(tmp_path):
                 anti_patterns_path=str(tmp_path / "a.json"),
             )
             MockStore.return_value.recall.assert_called_once_with(
-                "打开计算器", limit_skills=2, limit_trajs=5, limit_anti=1
+                "打开计算器", limit_skills=2, limit_trajs=5, limit_anti=1,
+                strategy="similarity",
             )
 
 

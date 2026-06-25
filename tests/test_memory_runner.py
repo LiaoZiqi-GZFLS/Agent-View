@@ -30,6 +30,12 @@ def _patch_settings(tmp_path, enabled=True, recovery=False, planning=False):
     st = patch("agent_controller.memory.runner.settings").start()
     st.memory_enabled = enabled
     st.memory_path = str(tmp_path / "m.json")
+    st.experience_store_path = str(tmp_path / "skills.json")
+    st.anti_patterns_path = str(tmp_path / "anti.json")
+    st.reflection_enabled = False
+    st.reflection_model = ""
+    st.experience_auto_extract = False
+    st.experience_skill_extract_threshold = 3
     st.recovery_enabled = recovery
     st.recovery_stuck_threshold = 2
     st.planning_enabled = planning  # keep memory/recovery tests on the flat path
@@ -52,7 +58,8 @@ def test_success_persists_one_trajectory(tmp_path):
         patch.stopall()
 
 
-def test_failure_does_not_persist(tmp_path):
+def test_empty_failed_trajectory_not_persisted(tmp_path):
+    # Phase 3 persists failed runs with steps; empty trajectories still skip.
     st = _patch_settings(tmp_path)
     try:
         with patch("agent_controller.memory.runner.get_active_window",
@@ -221,7 +228,7 @@ def test_auto_extract_runs_after_success(tmp_path):
         with patch("agent_controller.memory.runner.get_active_window",
                    return_value=MagicMock(title="App")), \
              patch("agent_controller.memory.runner.ExperienceSkillExtractor") as MockExtractor:
-            MockExtractor.return_value.extract.return_value = []
+            MockExtractor.return_value.extract.return_value = ([], [])
             run_task(_Agent(result="done"), "do it")
         MockExtractor.assert_called_once()
     finally:

@@ -3,7 +3,7 @@ import json
 import logging
 from collections import defaultdict
 from datetime import datetime
-from typing import List
+from typing import List, Tuple
 
 from agent_controller.config import settings
 from agent_controller.memory.models import ExperienceSkill, Trajectory
@@ -18,14 +18,15 @@ class ExperienceSkillExtractor:
         self.api_key = api_key or settings.llm_api_key
         self.base_url = base_url or settings.llm_base_url or None
 
-    def extract(self, trajectories: List[Trajectory]) -> List[ExperienceSkill]:
-        """Return new skills that should be added to the store."""
+    def extract(self, trajectories: List[Trajectory]) -> Tuple[List[ExperienceSkill], List[Trajectory]]:
+        """Return (new skills, tapped trajectories). Never raises."""
         untapped = [t for t in trajectories if t.success and not getattr(t, "tapped", False)]
         if not untapped:
-            return []
+            return [], []
 
         clusters = self._cluster_by_tags(untapped)
         new_skills = []
+        tapped_trajectories = []
         for tag_key, cluster in clusters.items():
             if len(cluster) >= self.threshold:
                 try:
@@ -34,9 +35,11 @@ class ExperienceSkillExtractor:
                         new_skills.append(skill)
                         for t in cluster:
                             t.tapped = True
+                            if t not in tapped_trajectories:
+                                tapped_trajectories.append(t)
                 except Exception:  # noqa: BLE001
                     logger.warning("Skill extraction failed for cluster %r", tag_key, exc_info=True)
-        return new_skills
+        return new_skills, tapped_trajectories
 
     def _cluster_by_tags(self, trajectories: List[Trajectory]) -> dict:
         clusters = defaultdict(list)

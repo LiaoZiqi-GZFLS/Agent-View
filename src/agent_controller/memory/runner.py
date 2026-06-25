@@ -103,9 +103,13 @@ def run_task(agent, task: str):
                         extractor = ExperienceSkillExtractor(
                             threshold=settings.experience_skill_extract_threshold,
                         )
-                        new_skills = extractor.extract(store.load_trajectories())
+                        new_skills, tapped = extractor.extract(store.load_trajectories())
                         for skill in new_skills:
                             store.add_skill(skill)
+                        # Persist the tapped flag so these trajectories are not
+                        # re-clustered into the same skill on the next run.
+                        for t in tapped:
+                            store.add_trajectory(t)
                     except Exception:  # noqa: BLE001
                         logger.warning("Experience skill extraction failed", exc_info=True)
             except Exception:  # noqa: BLE001
