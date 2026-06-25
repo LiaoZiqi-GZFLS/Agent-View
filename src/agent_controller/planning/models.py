@@ -41,13 +41,13 @@ class Plan:
         """All successfully completed subtasks."""
         return [s for s in self.subtasks if s.status == "done"]
 
+
 @dataclass
 class SubtaskOutcome:
     subtask: Subtask
     result: str = ""                   # Worker's final_answer text (or error text)
     error: bool = False                # True if agent.run raised / signaled failure
     observation_changed: bool = False  # did the screen change during the subtask?
-
 
 
 @dataclass
