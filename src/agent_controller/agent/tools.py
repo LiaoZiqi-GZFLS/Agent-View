@@ -20,6 +20,7 @@ from agent_controller.perception import (
     perceive_screen,
 )
 
+from agent_controller.grounding.router import ground_target
 from agent_controller.code.sandbox import CodeSandbox
 from agent_controller.code.files import CodeFiles
 from agent_controller.code.tests import CodeTests
@@ -403,6 +404,32 @@ class LookTool(Tool):
             return f"vision 调用失败: {exc}"
 
 
+class GroundTool(Tool):
+    name = "ground"
+    description = (
+        "把自然语言目标描述解析为可点击的屏幕坐标。"
+        "当你不想记元素 ID、想直接描述要点的东西（如「蓝色的提交按钮」）时调用；"
+        "返回候选坐标后用 click(\"x,y\") 操作。也可直接对 click/type 传描述，"
+        "动作工具内部同样会调用定位路由。"
+    )
+    inputs = {
+        "target": {
+            "type": "string",
+            "description": "目标的自然语言描述、文本标签、元素 ID 或 x,y 坐标",
+        }
+    }
+    output_type = "string"
+
+    def forward(self, target: str) -> str:
+        rep = get_screen_representation()
+        g = ground_target(rep, target, window=rep.window)
+        if g is None:
+            return f"未能定位「{target}」"
+        x, y, _ = g
+        _record_step(TrajectoryStep(tool="ground", target=target, coords=(x, y)))
+        return f'候选坐标: ({x},{y})  ← 可直接用 click("{x},{y}")'
+
+
 class RecallTool(Tool):
     name = "recall"
     description = "查询是否有相似历史任务的成功操作路径，返回历史轨迹供参考。开始新任务前可先调用。"
@@ -520,15 +547,13 @@ class ClickTool(Tool):
 
     def forward(self, target: str, button: str = "left", clicks: int = 1) -> str:
         rep = get_screen_representation()
-        resolved = rep.resolve(target)
-        if resolved is None:
+        g = ground_target(rep, target, window=rep.window)
+        if g is None:
             return f"Error: could not resolve target '{target}'"
-        x, y, w, h = resolved.element.bbox
-        cx = x + w // 2
-        cy = y + h // 2
+        cx, cy, element = g
 
         before = _capture_or_none() if settings.verify_actions else None
-        self.executor.click(cx, cy, button=button, clicks=clicks, ui_element=resolved.element)
+        self.executor.click(cx, cy, button=button, clicks=clicks, ui_element=element)
         msg = f"Clicked target '{target}' at ({cx}, {cy}) [button={button}, clicks={clicks}]"
         outcome = "unverified"
         if settings.verify_actions:
@@ -564,18 +589,16 @@ class TypeTool(Tool):
 
     def forward(self, target: str, text: str) -> str:
         rep = get_screen_representation()
-        resolved = rep.resolve(target)
-        if resolved is None:
+        g = ground_target(rep, target, window=rep.window)
+        if g is None:
             return f"Error: could not resolve target '{target}'"
-        x, y, w, h = resolved.element.bbox
-        cx = x + w // 2
-        cy = y + h // 2
+        cx, cy, element = g
 
         before = _capture_or_none() if settings.verify_actions else None
         # For input/combobox, the executor may use ValuePattern.SetValue directly
         # without a preceding click; for other targets it clicks then types.
-        self.executor.click(cx, cy, ui_element=resolved.element)
-        self.executor.type_text(text, ui_element=resolved.element)
+        self.executor.click(cx, cy, ui_element=element)
+        self.executor.type_text(text, ui_element=element)
         msg = f"Typed '{text}' into target '{target}' at ({cx}, {cy})"
         outcome = "unverified"
         if settings.verify_actions:
@@ -635,11 +658,11 @@ class LaunchAppTool(Tool):
 
 def _resolve_center(rep, target: str):
     """Resolve a reference to its center physical coords, or None if unresolved."""
-    resolved = rep.resolve(target)
-    if resolved is None:
+    g = ground_target(rep, target, window=rep.window)
+    if g is None:
         return None
-    x, y, w, h = resolved.element.bbox
-    return (x + w // 2, y + h // 2)
+    cx, cy, _ = g
+    return (cx, cy)
 
 
 class DragTool(Tool):
@@ -679,17 +702,17 @@ class DragTool(Tool):
 
     def forward(self, start: str, end: str, duration: float = 0.4, button: str = "left") -> str:
         rep = get_screen_representation()
-        start_resolved = rep.resolve(start)
-        if start_resolved is None:
+        g_start = ground_target(rep, start, window=rep.window)
+        if g_start is None:
             return f"Error: could not resolve start '{start}'"
-        x, y, w, h = start_resolved.element.bbox
-        start_pt = (x + w // 2, y + h // 2)
+        sx, sy, start_element = g_start
+        start_pt = (sx, sy)
         end_pt = _resolve_center(rep, end)
         if end_pt is None:
             return f"Error: could not resolve end '{end}'"
 
         before = _capture_or_none() if settings.verify_actions else None
-        self.executor.drag(start_pt, end_pt, duration=duration, button=button, ui_element=start_resolved.element)
+        self.executor.drag(start_pt, end_pt, duration=duration, button=button, ui_element=start_element)
         msg = f"Dragged from '{start}' {start_pt} to '{end}' {end_pt} [button={button}]"
         outcome = "unverified"
         if settings.verify_actions:
@@ -730,22 +753,22 @@ class ScrollTool(Tool):
         self.executor = _EXECUTOR
 
     def forward(self, amount: int, target: str = "") -> str:
-        resolved = None
+        resolved_element = None
         coords = None
         if target:
             rep = get_screen_representation()
-            resolved = rep.resolve(target)
-            if resolved is None:
+            g = ground_target(rep, target, window=rep.window)
+            if g is None:
                 return f"Error: could not resolve target '{target}'"
-            x, y, w, h = resolved.element.bbox
-            coords = (x + w // 2, y + h // 2)
+            cx, cy, resolved_element = g
+            coords = (cx, cy)
 
         before = _capture_or_none() if settings.verify_actions else None
         if coords is None:
             self.executor.scroll_current(amount)
             where = "current pointer"
         else:
-            self.executor.scroll(coords[0], coords[1], amount, ui_element=resolved.element)
+            self.executor.scroll(coords[0], coords[1], amount, ui_element=resolved_element)
             where = f"'{target}' {coords}"
         msg = f"Scrolled {amount} at {where}"
         outcome = "unverified"
@@ -790,14 +813,14 @@ class LongPressTool(Tool):
 
     def forward(self, target: str, duration: float = 1.0, button: str = "left") -> str:
         rep = get_screen_representation()
-        resolved = rep.resolve(target)
-        if resolved is None:
+        g = ground_target(rep, target, window=rep.window)
+        if g is None:
             return f"Error: could not resolve target '{target}'"
-        x, y, w, h = resolved.element.bbox
-        coords = (x + w // 2, y + h // 2)
+        cx, cy, element = g
+        coords = (cx, cy)
 
         before = _capture_or_none() if settings.verify_actions else None
-        self.executor.long_press(coords[0], coords[1], duration=duration, button=button, ui_element=resolved.element)
+        self.executor.long_press(coords[0], coords[1], duration=duration, button=button, ui_element=element)
         msg = f"Long-pressed '{target}' {coords} for {duration}s [button={button}]"
         outcome = "unverified"
         if settings.verify_actions:

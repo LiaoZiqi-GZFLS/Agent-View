@@ -578,3 +578,65 @@ def test_long_press_calls_executor_and_records():
     step = rec.steps[0]
     assert step.tool == "long_press"
     assert step.duration == 1.5
+
+
+# --- Task 10: ground_target routing tests ----------------------------------
+
+def test_click_routes_through_ground_target():
+    el = UIElement(type="button", bbox=(0, 0, 10, 10), confidence=0.9, text="OK")
+    rep = MagicMock()
+    rep.window = None
+    with patch("agent_controller.agent.tools.get_screen_representation", return_value=rep), \
+         patch("agent_controller.agent.tools.ground_target", return_value=(150, 250, el)) as gt, \
+         patch("agent_controller.agent.tools.settings") as st:
+        st.verify_actions = False
+        tool = ClickTool()
+        tool.executor = MagicMock()
+        out = tool.forward("蓝色提交按钮")
+    gt.assert_called_once()
+    assert gt.call_args.args[1] == "蓝色提交按钮"
+    tool.executor.click.assert_called_once()
+    # center coords from ground_target are passed straight through
+    cargs = tool.executor.click.call_args
+    assert cargs.args[:2] == (150, 250)
+    assert cargs.kwargs.get("ui_element") is el
+    assert "at (150, 250)" in out
+
+
+def test_click_unresolved_returns_error():
+    rep = MagicMock()
+    rep.window = None
+    with patch("agent_controller.agent.tools.get_screen_representation", return_value=rep), \
+         patch("agent_controller.agent.tools.ground_target", return_value=None), \
+         patch("agent_controller.agent.tools.settings") as st:
+        st.verify_actions = False
+        tool = ClickTool()
+        tool.executor = MagicMock()
+        out = tool.forward("nonexistent")
+    assert out == "Error: could not resolve target 'nonexistent'"
+    tool.executor.click.assert_not_called()
+
+
+# --- Task 11: GroundTool tests ---------------------------------------------
+
+from agent_controller.agent.tools import GroundTool
+
+
+def test_ground_tool_returns_coord_string():
+    rep = MagicMock()
+    rep.window = None
+    with patch("agent_controller.agent.tools.get_screen_representation", return_value=rep), \
+         patch("agent_controller.agent.tools.ground_target", return_value=(640, 360, None)):
+        out = GroundTool().forward("蓝色提交按钮")
+    assert "640,360" in out
+    assert 'click("640,360")' in out
+
+
+def test_ground_tool_miss_message():
+    rep = MagicMock()
+    rep.window = None
+    with patch("agent_controller.agent.tools.get_screen_representation", return_value=rep), \
+         patch("agent_controller.agent.tools.ground_target", return_value=None):
+        out = GroundTool().forward("不存在")
+    assert "未能定位" in out
+    assert "不存在" in out

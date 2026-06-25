@@ -52,6 +52,13 @@ class Settings(BaseSettings):
     # window/point instead of assuming the primary monitor. Windows-only.
     action_per_monitor_dpi: bool = True
 
+    # Mixture-of-Grounding (Phase 2): route action-tool targets through a
+    # multi-expert router (Explicit/Text/UIA/Detector/Playwright/VisionLLM).
+    # On by default (full takeover); falls back to resolve() on disable/error.
+    grounding_enabled: bool = True               # GROUNDING_ENABLED
+    grounding_confidence_threshold: float = 0.6  # short-circuit bar in the router
+    grounding_escalate_to_vision: bool = True    # escalate to the Vision LLM expert
+
     # Action memory (record successful trajectories, recall on similar tasks)
     memory_enabled: bool = True
     memory_path: str = "memory/trajectories.json"
