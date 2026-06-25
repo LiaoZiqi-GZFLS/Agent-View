@@ -3,6 +3,7 @@ import json
 from smolagents import Tool
 
 from agent_controller.action import window, process
+from agent_controller.action import notification, registry
 from agent_controller.agent.confirm import require_confirm
 from agent_controller.action.executor import ActionExecutor
 from agent_controller.agent.verify import classify_change, describe_change
@@ -1213,3 +1214,84 @@ class ProcessTool(Tool):
             return f"Error: unknown mode '{mode}'"
         except Exception as exc:  # noqa: BLE001
             return f"Error: {exc}"
+
+
+class ClipboardTool(Tool):
+    name = "clipboard"
+    description = "剪贴板。mode='get' 读取当前剪贴板文本；'set' 写入文本（text）。"
+    inputs = {
+        "mode": {"type": "string", "description": "get / set"},
+        "text": {"type": "string", "description": "set 模式要写入的文本", "nullable": True},
+    }
+    output_type = "string"
+
+    def __init__(self):
+        super().__init__()
+        self.executor = _EXECUTOR
+
+    def forward(self, mode: str, text: str = "") -> str:
+        try:
+            mode = (mode or "").strip().lower()
+            if mode == "get":
+                return f"Clipboard: {self.executor.get_clipboard()}"
+            if mode == "set":
+                self.executor.set_clipboard(text)
+                return "Clipboard set"
+            return f"Error: unknown mode '{mode}'"
+        except Exception as e:  # noqa: BLE001
+            return f"Error: {e}"
+
+
+class NotificationTool(Tool):
+    name = "notification"
+    description = "弹出系统通知气泡（Windows）。失败时降级为提示，不影响任务。"
+    inputs = {
+        "title": {"type": "string", "description": "通知标题"},
+        "message": {"type": "string", "description": "通知正文"},
+    }
+    output_type = "string"
+
+    def forward(self, title: str, message: str) -> str:
+        try:
+            ok = notification.notify(title, message)
+            return "Notification shown" if ok else "Notification unavailable (non-Windows or failed)"
+        except Exception as e:  # noqa: BLE001
+            return f"Error: {e}"
+
+
+class RegistryTool(Tool):
+    name = "registry"
+    description = (
+        "Windows 注册表。mode='get'/'list' 读取（path 用 PS 格式如 'HKCU:\\Software\\X'）；"
+        "'set'（name,value,type）/'delete'（name）写删——危险操作，需确认。"
+    )
+    inputs = {
+        "mode": {"type": "string", "description": "get / set / delete / list"},
+        "path": {"type": "string", "description": "PS 注册表路径，如 HKCU:\\Software\\X"},
+        "name": {"type": "string", "description": "值名", "nullable": True},
+        "value": {"type": "string", "description": "set 的值", "nullable": True},
+        "type": {"type": "string", "description": "值类型（默认 String）", "nullable": True},
+    }
+    output_type = "string"
+
+    def forward(self, mode: str, path: str, name: str = "", value: str = "",
+                type: str = "String") -> str:
+        try:
+            mode = (mode or "").strip().lower()
+            if mode == "get":
+                return registry.reg_get(path, name)
+            if mode == "list":
+                return registry.reg_list(path)
+            if mode == "set":
+                if not require_confirm(f"写注册表 {path}\\{name} = {value}"):
+                    return "Operation cancelled by user"
+                ok = registry.reg_set(path, name, value, type)
+                return "Registry value set" if ok else "Error: registry set failed"
+            if mode == "delete":
+                if not require_confirm(f"删除注册表值 {path}\\{name}"):
+                    return "Operation cancelled by user"
+                ok = registry.reg_delete(path, name)
+                return "Registry value deleted" if ok else "Error: registry delete failed"
+            return f"Error: unknown mode '{mode}'"
+        except Exception as e:  # noqa: BLE001
+            return f"Error: {e}"

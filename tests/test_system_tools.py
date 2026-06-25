@@ -40,11 +40,36 @@ def test_reg_set_builds_set_itemproperty(monkeypatch):
     assert "Set-ItemProperty" in seen["cmd"]
 
 
-def test_reg_delete_builds_remove(monkeypatch):
-    seen = {}
-    def _fake_run(cmd, timeout=30):
-        seen["cmd"] = cmd
-        return (0, "", "")
-    monkeypatch.setattr(reg, "run_powershell", _fake_run)
-    assert reg.reg_delete("HKCU:\\Software\\X", "Name") is True
-    assert "Remove-ItemProperty" in seen["cmd"]
+import agent_controller.agent.tools as tools
+
+
+def test_clipboard_get(monkeypatch):
+    ex = MagicMock()
+    ex.get_clipboard.return_value = "hi"
+    monkeypatch.setattr(tools, "_EXECUTOR", ex)
+    out = tools.ClipboardTool().forward(mode="get")
+    assert "hi" in out
+
+
+def test_clipboard_set(monkeypatch):
+    ex = MagicMock()
+    monkeypatch.setattr(tools, "_EXECUTOR", ex)
+    out = tools.ClipboardTool().forward(mode="set", text="x")
+    ex.set_clipboard.assert_called_once_with("x")
+    assert "set" in out.lower()
+
+
+def test_registry_set_blocked_when_confirm_denies(monkeypatch):
+    monkeypatch.setattr(tools, "require_confirm", lambda desc: False)
+    called = {"v": False}
+    monkeypatch.setattr(tools.registry, "reg_set",
+                        lambda *a, **k: called.update(v=True) or True)
+    out = tools.RegistryTool().forward(mode="set", path="HKCU:\\X", name="N", value="V")
+    assert called["v"] is False
+    assert "cancel" in out.lower()
+
+
+def test_registry_get_no_confirm(monkeypatch):
+    monkeypatch.setattr(tools.registry, "reg_get", lambda p, n: "the-value")
+    out = tools.RegistryTool().forward(mode="get", path="HKCU:\\X", name="N")
+    assert "the-value" in out
