@@ -1,0 +1,136 @@
+"""Unified experience store: trajectories + skills + anti-patterns.
+
+Persistence is delegated to MemoryStore for trajectories and simple JSON
+files for skills and anti-patterns. All reads are best-effort: a missing or
+corrupt file returns an empty list.
+"""
+import json
+import logging
+from pathlib import Path
+from typing import List
+
+from agent_controller.memory.models import (
+    AntiPattern,
+    ExperienceRecallResult,
+    ExperienceSkill,
+    Trajectory,
+)
+from agent_controller.memory.similarity import tag_overlap_score, task_similarity
+from agent_controller.memory.store import MemoryStore
+
+logger = logging.getLogger(__name__)
+
+
+class ExperienceStore:
+    def __init__(self, memory_path: str, skills_path: str, anti_patterns_path: str):
+        self._traj_store = MemoryStore(memory_path)
+        self._skills_path = Path(skills_path)
+        self._anti_path = Path(anti_patterns_path)
+
+    def add_trajectory(self, traj: Trajectory) -> None:
+        self._traj_store.add(traj)
+
+    def load_trajectories(self) -> List[Trajectory]:
+        return self._traj_store.load()
+
+    def add_skill(self, skill: ExperienceSkill) -> None:
+        skills = self.load_skills()
+        skills = [s for s in skills if s.name != skill.name]
+        skills.append(skill)
+        self._save_skills(skills)
+
+    def load_skills(self) -> List[ExperienceSkill]:
+        if not self._skills_path.exists():
+            return []
+        try:
+            raw = json.loads(self._skills_path.read_text(encoding="utf-8"))
+            return [ExperienceSkill.from_dict(d) for d in raw]
+        except Exception:  # noqa: BLE001
+            logger.warning("Could not read skills store at %s", self._skills_path)
+            return []
+
+    def add_anti_pattern(self, ap: AntiPattern) -> None:
+        patterns = self.load_anti_patterns()
+        patterns.append(ap)
+        self._save_anti_patterns(patterns)
+
+    def load_anti_patterns(self) -> List[AntiPattern]:
+        if not self._anti_path.exists():
+            return []
+        try:
+            raw = json.loads(self._anti_path.read_text(encoding="utf-8"))
+            return [AntiPattern.from_dict(d) for d in raw]
+        except Exception:  # noqa: BLE001
+            logger.warning("Could not read anti-patterns store at %s", self._anti_path)
+            return []
+
+    def recall(
+        self,
+        task: str,
+        context: str = "",
+        limit_skills: int = 2,
+        limit_trajs: int = 3,
+        limit_anti: int = 1,
+    ) -> ExperienceRecallResult:
+        """Return relevant skills, trajectories, and anti-patterns for the task."""
+        query_tags = context.split() if context else []
+
+        skills = self._ranked_skills(task, query_tags)[:limit_skills]
+        trajs = self._ranked_trajectories(task)[:limit_trajs]
+        anti = self._ranked_anti_patterns(task, query_tags)[:limit_anti]
+
+        return ExperienceRecallResult(skills=skills, trajectories=trajs, anti_patterns=anti)
+
+    def _ranked_skills(self, task: str, query_tags: List[str]) -> List[ExperienceSkill]:
+        entries = self.load_skills()
+        scored = []
+        for skill in entries:
+            text_score = task_similarity(task, skill.when)
+            tag_score = tag_overlap_score(query_tags, skill.tags)
+            score = max(text_score, tag_score)
+            if score > 0.0:
+                scored.append((score, skill))
+        scored.sort(key=lambda item: (item[0], item[1].updated_at), reverse=True)
+        return [skill for _score, skill in scored]
+
+    def _ranked_trajectories(self, task: str) -> List[Trajectory]:
+        entries = self.load_trajectories()
+        scored = []
+        for traj in entries:
+            try:
+                score = task_similarity(task, traj.task)
+            except Exception:  # noqa: BLE001
+                continue
+            if score > 0.0:
+                scored.append((score, traj))
+        scored.sort(key=lambda item: (item[0], item[1].created_at), reverse=True)
+        return [traj for _score, traj in scored]
+
+    def _ranked_anti_patterns(self, task: str, query_tags: List[str]) -> List[AntiPattern]:
+        entries = self.load_anti_patterns()
+        scored = []
+        for ap in entries:
+            text_score = max(
+                task_similarity(task, ap.symptom),
+                task_similarity(task, ap.workaround),
+            )
+            tag_score = tag_overlap_score(query_tags, ap.tags)
+            score = max(text_score, tag_score)
+            if score > 0.0:
+                scored.append((score, ap))
+        scored.sort(key=lambda item: (item[0], item[1].created_at), reverse=True)
+        return [ap for _score, ap in scored]
+
+    def _save_skills(self, skills: List[ExperienceSkill]) -> None:
+        self._skills_path.parent.mkdir(parents=True, exist_ok=True)
+        data = [s.to_dict() for s in skills]
+        self._skills_path.write_text(
+            json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8"
+        )
+
+    def _save_anti_patterns(self, patterns: List[AntiPattern]) -> None:
+        self._anti_path.parent.mkdir(parents=True, exist_ok=True)
+        data = [p.to_dict() for p in patterns]
+        self._anti_path.write_text(
+            json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8"
+        )
