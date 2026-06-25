@@ -100,6 +100,9 @@ class Settings(BaseSettings):
     # true=默认每次确认；false=信任环境全放行。
     dangerous_tools_confirm: bool = True
 
+    # Windows-MCP 工具组开关
+    input_tools_enabled: bool = True       # Move/Shortcut/Wait/WaitFor/Multi*
+
     # Code execution and file operations
     code_sandbox_mode: Literal["restricted", "confirm_each", "unrestricted"] = "restricted"
     code_working_dir: str = "."
