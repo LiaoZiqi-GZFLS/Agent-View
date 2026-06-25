@@ -23,6 +23,7 @@ from agent_controller.agent.tools import (
     CompactTool,
     ContextTool,
     DragTool,
+    FileSystemTool,
     GroundTool,
     InitTool,
     LaunchAppTool,
@@ -32,6 +33,7 @@ from agent_controller.agent.tools import (
     MultiEditTool,
     MultiSelectTool,
     NotificationTool,
+    PowerShellTool,
     PressTool,
     ProcessTool,
     RecallTool,
@@ -39,6 +41,7 @@ from agent_controller.agent.tools import (
     RestoreTool,
     RunTestsTool,
     ReadFileTool,
+    ScrapeTool,
     ScrollTool,
     ShellTool,
     ShortcutTool,
@@ -182,6 +185,12 @@ def create_agent() -> CodeAgent:
         tools += [AppTool(), ProcessTool()]
     if settings.system_tools_enabled:
         tools += [ClipboardTool(), NotificationTool(), RegistryTool()]
+    if settings.filesystem_tool_enabled:
+        tools += [FileSystemTool()]
+    if settings.scrape_tool_enabled:
+        tools += [ScrapeTool()]
+    if settings.powershell_tool_enabled:
+        tools += [PowerShellTool()]
     return CodeAgent(tools=tools, model=model, instructions=INSTRUCTIONS)
 
 
