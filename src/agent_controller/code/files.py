@@ -1,6 +1,7 @@
 """File read/write/list operations scoped to a working directory."""
 from pathlib import Path
 from typing import List
+import shutil
 
 from agent_controller.config import settings
 
@@ -70,3 +71,80 @@ class CodeFiles:
             return f"Error: {e}"
         except Exception as e:  # noqa: BLE001
             return f"Error listing '{path}': {e}"
+
+    def copy_path(self, src: str, dst: str) -> str:
+        try:
+            s = self._resolve(src)
+            d = self._resolve(dst)
+            if not s.exists():
+                return f"Error: source '{src}' not found"
+            d.parent.mkdir(parents=True, exist_ok=True)
+            if s.is_dir():
+                shutil.copytree(s, d)
+            else:
+                shutil.copy2(s, d)
+            return f"Copied '{src}' -> '{dst}'"
+        except PermissionError as e:
+            return f"Error: {e}"
+        except Exception as e:  # noqa: BLE001
+            return f"Error copying '{src}': {e}"
+
+    def move_path(self, src: str, dst: str) -> str:
+        try:
+            s = self._resolve(src)
+            d = self._resolve(dst)
+            if not s.exists():
+                return f"Error: source '{src}' not found"
+            d.parent.mkdir(parents=True, exist_ok=True)
+            shutil.move(str(s), str(d))
+            return f"Moved '{src}' -> '{dst}'"
+        except PermissionError as e:
+            return f"Error: {e}"
+        except Exception as e:  # noqa: BLE001
+            return f"Error moving '{src}': {e}"
+
+    def delete_path(self, path: str, recursive: bool = False) -> str:
+        try:
+            target = self._resolve(path)
+            if not target.exists():
+                return f"Error: '{path}' not found"
+            if target.is_dir():
+                if recursive:
+                    shutil.rmtree(target)
+                else:
+                    target.rmdir()
+            else:
+                target.unlink()
+            return f"Deleted '{path}'"
+        except PermissionError as e:
+            return f"Error: {e}"
+        except Exception as e:  # noqa: BLE001
+            return f"Error deleting '{path}': {e}"
+
+    def search(self, pattern: str, path: str = ".") -> str:
+        try:
+            target = self._resolve(path)
+            if not target.is_dir():
+                return f"Error: '{path}' is not a directory"
+            hits = []
+            for p in target.rglob(pattern):
+                hits.append(p.relative_to(self.working_dir).as_posix())
+            hits.sort()
+            return "\n".join(hits) if hits else f"(no match for '{pattern}')"
+        except PermissionError as e:
+            return f"Error: {e}"
+        except Exception as e:  # noqa: BLE001
+            return f"Error searching '{pattern}': {e}"
+
+    def info(self, path: str) -> str:
+        try:
+            target = self._resolve(path)
+            if not target.exists():
+                return f"Error: '{path}' not found"
+            st = target.stat()
+            kind = "dir" if target.is_dir() else "file"
+            return f"{path}: type={kind}, size={st.st_size} bytes, mtime={int(st.st_mtime)}"
+        except PermissionError as e:
+            return f"Error: {e}"
+        except Exception as e:  # noqa: BLE001
+            return f"Error stat '{path}': {e}"
