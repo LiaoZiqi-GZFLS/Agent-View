@@ -12,7 +12,12 @@ import logging
 from typing import Callable, List, Optional
 
 from agent_controller.config import settings
-from agent_controller.memory.models import Trajectory
+from agent_controller.memory.models import (
+    AntiPattern,
+    ExperienceRecallResult,
+    ExperienceSkill,
+    Trajectory,
+)
 from agent_controller.memory.similarity import task_similarity
 from agent_controller.memory.store import MemoryStore
 
@@ -65,6 +70,41 @@ def render_markup(trajectories: List[Trajectory]) -> str:
         for i, step in enumerate(traj.steps, start=1):
             lines.append(_step_line(i, step))
         blocks.append("\n".join(lines))
+    return "\n\n".join(blocks)
+
+
+def render_experience(result: ExperienceRecallResult) -> str:
+    """Render a richer recall block: skills, trajectories, anti-patterns."""
+    blocks = []
+
+    if result.skills:
+        skill_lines = ["## 可复用经验"]
+        for skill in result.skills:
+            skill_lines.append(f"**{skill.name}**")
+            skill_lines.append(f"适用场景: {skill.when}")
+            if skill.prerequisites:
+                skill_lines.append(f"前置条件: {'；'.join(skill.prerequisites)}")
+            skill_lines.append("步骤:")
+            for i, step in enumerate(skill.steps, start=1):
+                skill_lines.append(f"{i}. {step}")
+        blocks.append("\n".join(skill_lines))
+
+    for traj in result.trajectories:
+        lines = [f"## 历史任务: {traj.task} — {'成功' if traj.success else '失败'}"]
+        if traj.app:
+            lines.append(f"# 窗口: {traj.app}")
+        if traj.reflection:
+            lines.append(f"经验: {traj.reflection}")
+        for i, step in enumerate(traj.steps, start=1):
+            lines.append(_step_line(i, step))
+        blocks.append("\n".join(lines))
+
+    if result.anti_patterns:
+        anti_lines = ["## 避坑提示"]
+        for ap in result.anti_patterns:
+            anti_lines.append(f"- {ap.symptom}（原因: {ap.cause}；处理: {ap.workaround}）")
+        blocks.append("\n".join(anti_lines))
+
     return "\n\n".join(blocks)
 
 
