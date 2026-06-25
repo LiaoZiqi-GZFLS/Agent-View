@@ -841,3 +841,78 @@ class LongPressTool(Tool):
         ))
         msg += _note_recovery(outcome)
         return msg
+
+
+class MoveTool(Tool):
+    name = "move"
+    description = "将鼠标指针移动到目标元素或坐标，不点击。"
+    inputs = {
+        "target": {
+            "type": "string",
+            "description": "元素 ID、文本标签或 x,y 坐标",
+        }
+    }
+    output_type = "string"
+
+    def __init__(self):
+        super().__init__()
+        self.executor = _EXECUTOR
+
+    def forward(self, target: str) -> str:
+        try:
+            rep = get_screen_representation()
+            g = ground_target(rep, target, window=rep.window)
+            if g is None:
+                return f"Error: could not resolve target '{target}'"
+            cx, cy, _ = g
+            self.executor.move_to(cx, cy)
+            return f"Moved mouse to '{target}' at ({cx}, {cy})"
+        except Exception as exc:  # noqa: BLE001
+            return f"Error: {exc}"
+
+
+class ShortcutTool(Tool):
+    name = "shortcut"
+    description = "发送键盘快捷键，如 ctrl+c、ctrl+v、alt+f4 等。"
+    inputs = {
+        "keys": {
+            "type": "string",
+            "description": "快捷键组合，用 + 分隔，如 'ctrl+c'",
+        }
+    }
+    output_type = "string"
+
+    def __init__(self):
+        super().__init__()
+        self.executor = _EXECUTOR
+
+    def forward(self, keys: str) -> str:
+        try:
+            parts = [k.strip() for k in keys.split("+")]
+            self.executor.hotkey(parts)
+            return f"Sent shortcut '{keys}'"
+        except Exception as exc:  # noqa: BLE001
+            return f"Error: {exc}"
+
+
+class WaitTool(Tool):
+    name = "wait"
+    description = "等待指定秒数（被动阻塞）。"
+    inputs = {
+        "seconds": {
+            "type": "number",
+            "description": "等待秒数",
+        }
+    }
+    output_type = "string"
+
+    def __init__(self):
+        super().__init__()
+        self.executor = _EXECUTOR
+
+    def forward(self, seconds: float) -> str:
+        try:
+            self.executor.wait(seconds)
+            return f"Waited {seconds}s"
+        except Exception as exc:  # noqa: BLE001
+            return f"Error: {exc}"
