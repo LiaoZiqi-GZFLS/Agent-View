@@ -47,3 +47,6 @@ _perception_test.txt
 
 # uiautomation library log artifact
 @AutomationLog.txt
+
+# Test artifact: MagicMock attrs used as filesystem paths create this junk dir
+MagicMock/
