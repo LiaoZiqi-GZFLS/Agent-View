@@ -8,7 +8,8 @@ from agent_controller.config import settings
 from agent_controller.memory.models import TrajectoryStep
 from agent_controller.memory.recorder import get_current_recorder
 from agent_controller.memory.store import MemoryStore
-from agent_controller.memory.recall import get_recall_strategy, render_markup
+from agent_controller.memory.experience import ExperienceStore
+from agent_controller.memory.recall import get_recall_strategy, render_experience, render_markup
 from agent_controller.recovery.models import Checkpoint
 from agent_controller.recovery.stack import get_current_stack
 
@@ -445,15 +446,22 @@ class RecallTool(Tool):
         if not settings.memory_enabled:
             return "（记忆功能未启用）"
         try:
-            strategy = get_recall_strategy()
-            trajs = strategy(
-                MemoryStore(settings.memory_path), task, settings.memory_recall_limit
+            store = ExperienceStore(
+                memory_path=settings.memory_path,
+                skills_path=settings.experience_store_path,
+                anti_patterns_path=settings.anti_patterns_path,
             )
-        except Exception:  # noqa: BLE001 - recall is best-effort
+            result = store.recall(
+                task,
+                limit_skills=2,
+                limit_trajs=settings.memory_recall_limit,
+                limit_anti=1,
+            )
+        except Exception:  # noqa: BLE001
             return "（暂无历史记忆）"
-        if not trajs:
+        if not result.skills and not result.trajectories and not result.anti_patterns:
             return "（暂无历史记忆）"
-        return render_markup(trajs)
+        return render_experience(result)
 
 
 class CheckpointTool(Tool):

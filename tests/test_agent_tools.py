@@ -345,45 +345,52 @@ def test_click_no_suggestion_without_stack():
     assert "restore" not in result
 
 
-def test_recall_tool_uses_similarity_strategy_by_default(tmp_path):
+def test_recall_tool_uses_experience_store_by_default(tmp_path):
     with patch("agent_controller.agent.tools.settings") as st:
         st.memory_enabled = True
         st.memory_path = str(tmp_path / "m.json")
+        st.experience_store_path = str(tmp_path / "s.json")
+        st.anti_patterns_path = str(tmp_path / "a.json")
         st.memory_recall_limit = 5
         st.memory_recall_strategy = "similarity"
-        with patch(
-            "agent_controller.agent.tools.get_recall_strategy"
-        ) as mock_get_strategy:
-            mock_strategy = MagicMock(return_value=[])
-            mock_get_strategy.return_value = mock_strategy
+        mock_result = MagicMock()
+        mock_result.skills = []
+        mock_result.trajectories = []
+        mock_result.anti_patterns = []
+        with patch("agent_controller.agent.tools.ExperienceStore") as MockStore:
+            MockStore.return_value.recall.return_value = mock_result
             RecallTool().forward("打开计算器")
-            mock_get_strategy.assert_called_once_with()
-            mock_strategy.assert_called_once()
+            MockStore.assert_called_once_with(
+                memory_path=str(tmp_path / "m.json"),
+                skills_path=str(tmp_path / "s.json"),
+                anti_patterns_path=str(tmp_path / "a.json"),
+            )
+            MockStore.return_value.recall.assert_called_once_with(
+                "打开计算器", limit_skills=2, limit_trajs=5, limit_anti=1
+            )
 
 
 def test_recall_tool_uses_recent_strategy_when_configured(tmp_path):
     with patch("agent_controller.agent.tools.settings") as st:
         st.memory_enabled = True
         st.memory_path = str(tmp_path / "m.json")
+        st.experience_store_path = str(tmp_path / "s.json")
+        st.anti_patterns_path = str(tmp_path / "a.json")
         st.memory_recall_limit = 5
         st.memory_recall_strategy = "recent"
-        with patch(
-            "agent_controller.memory.recall.settings"
-        ) as recall_settings:
-            recall_settings.memory_recall_strategy = "recent"
-            from agent_controller.memory.store import MemoryStore
-            from agent_controller.memory.models import Trajectory, TrajectoryStep
-            store = MemoryStore(str(tmp_path / "m.json"))
-            store.add(
-                Trajectory(
-                    task="打开计算器",
-                    app="App",
-                    steps=[TrajectoryStep(tool="click", target="btn_1")],
-                    created_at="2026-06-21T10:00:00",
-                )
+        from agent_controller.memory.store import MemoryStore
+        from agent_controller.memory.models import Trajectory, TrajectoryStep
+        store = MemoryStore(str(tmp_path / "m.json"))
+        store.add(
+            Trajectory(
+                task="打开计算器",
+                app="App",
+                steps=[TrajectoryStep(tool="click", target="btn_1")],
+                created_at="2026-06-21T10:00:00",
             )
-            result = RecallTool().forward("打开计算器")
-            assert "打开计算器" in result
+        )
+        result = RecallTool().forward("打开计算器")
+        assert "打开计算器" in result
 
 
 # --- Extended action tools: Click params, Drag, Scroll, LongPress ----------
@@ -640,3 +647,20 @@ def test_ground_tool_miss_message():
         out = GroundTool().forward("不存在")
     assert "未能定位" in out
     assert "不存在" in out
+
+
+def test_recall_tool_uses_experience_store_and_returns_skills_block():
+    with patch("agent_controller.agent.tools.settings") as st:
+        st.memory_enabled = True
+        st.memory_path = "m.json"
+        st.experience_store_path = "s.json"
+        st.anti_patterns_path = "a.json"
+        st.memory_recall_limit = 5
+        mock_result = MagicMock()
+        mock_result.skills = [MagicMock(name="skill", when="calc", prerequisites=["Windows"], steps=["s1"], source_tasks=["t1"])]
+        mock_result.trajectories = []
+        mock_result.anti_patterns = []
+        with patch("agent_controller.agent.tools.ExperienceStore") as MockStore:
+            MockStore.return_value.recall.return_value = mock_result
+            out = RecallTool().forward("打开计算器")
+    assert "可复用经验" in out
