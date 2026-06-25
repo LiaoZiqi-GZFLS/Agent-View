@@ -150,6 +150,30 @@ def test_both_disabled_bypasses(tmp_path):
         patch.stopall()
 
 
+def test_both_enabled_sets_stack_and_persists(tmp_path):
+    st = _patch_settings(tmp_path, enabled=True, recovery=True)
+    seen = {}
+    try:
+        with patch("agent_controller.memory.runner.get_active_window",
+                   return_value=MagicMock(title="App")):
+            class _A:
+                def run(self, task):
+                    from agent_controller.recovery.stack import get_current_stack
+                    from agent_controller.memory.recorder import get_current_recorder
+                    from agent_controller.memory.models import TrajectoryStep
+                    seen["stack"] = get_current_stack()
+                    get_current_recorder().add_step(TrajectoryStep(tool="click", target="btn_1"))
+                    return "done"
+            out = run_task(_A(), "do it")
+        assert out == "done"
+        assert seen["stack"] is not None              # recovery stack was set
+        loaded = ExperienceStore(st.memory_path, st.experience_store_path, st.anti_patterns_path).load_trajectories()
+        assert len(loaded) == 1
+        assert loaded[0].task == "do it"
+    finally:
+        patch.stopall()
+
+
 def test_failure_persists_with_reflection(tmp_path):
     st = _patch_settings(tmp_path)
     st.reflection_enabled = True
