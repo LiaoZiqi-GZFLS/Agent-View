@@ -26,6 +26,7 @@ def list_windows() -> List[Tuple[int, str]]:
                     results.append((hwnd, title))
         except Exception:  # noqa: BLE001
             pass
+        return True  # keep enumerating (some pywin32 builds stop on falsy)
 
     try:
         win32gui.EnumWindows(_enum, None)
@@ -48,7 +49,7 @@ def _find_hwnd(title: str) -> Optional[int]:
     def _enum(hwnd, _ctx):
         nonlocal found
         if found is not None:
-            return
+            return True
         try:
             if win32gui.IsWindowVisible(hwnd):
                 wtitle = win32gui.GetWindowText(hwnd)
@@ -56,6 +57,7 @@ def _find_hwnd(title: str) -> Optional[int]:
                     found = hwnd
         except Exception:  # noqa: BLE001
             pass
+        return True  # keep enumerating (some pywin32 builds stop on falsy)
 
     try:
         win32gui.EnumWindows(_enum, None)
@@ -99,7 +101,7 @@ def resize_window(
             hwnd = win32gui.GetForegroundWindow()
         except Exception:  # noqa: BLE001
             hwnd = None
-    if hwnd is None:
+    if not hwnd:  # None or 0 (no foreground window)
         return False
     try:
         win32gui.MoveWindow(hwnd, x, y, width, height, True)

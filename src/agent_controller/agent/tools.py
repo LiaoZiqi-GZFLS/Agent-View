@@ -1142,6 +1142,8 @@ class AppTool(Tool):
                 _record_step(TrajectoryStep(tool="app", app_name=name))
                 return f"Launched application '{name}'"
             if mode == "switch":
+                if not name:
+                    return "Error: name is required for switch mode"
                 ok = window.focus_window(name)
                 _record_step(TrajectoryStep(tool="app", app_name=name))
                 return f"Switched to window '{name}'" if ok else f"Window '{name}' not found"
@@ -1202,11 +1204,11 @@ class ProcessTool(Tool):
                     )
                 return "\n".join(lines)
             if mode == "kill":
-                desc = f"终止进程 pid={pid}" if pid else f"终止进程 name={name}"
+                desc = f"终止进程 pid={pid}" if pid is not None else f"终止进程 name={name}"
                 if not require_confirm(desc):
                     return "Operation cancelled by user"
                 ok = process.kill_process(pid=pid, name=name or None)
-                _record_step(TrajectoryStep(tool="process", target=str(pid) if pid else None, app_name=name))
+                _record_step(TrajectoryStep(tool="process", target=str(pid) if pid is not None else None, app_name=name))
                 return f"Killed process pid={pid} name={name}" if ok else f"Failed to kill process pid={pid} name={name}"
             return f"Error: unknown mode '{mode}'"
         except Exception as exc:  # noqa: BLE001
