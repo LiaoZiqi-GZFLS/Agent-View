@@ -275,6 +275,16 @@ def _scroll_state(node) -> str:
     return f"v={round(pct)}%"
 
 
+def _is_scrollable(node) -> bool:
+    """True iff node exposes a ScrollPattern that is actually scrollable."""
+    pattern = _get_pattern(node, "GetScrollPattern")
+    if pattern is None:
+        return False
+    horiz = _read_attr(pattern, "HorizontallyScrollable")
+    vert = _read_attr(pattern, "VerticallyScrollable")
+    return bool(horiz) or bool(vert)
+
+
 def _read_state(node, element_type: str, with_state: bool) -> str:
     """Return a short human-readable state string for ``node``, or "".
 

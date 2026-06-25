@@ -352,3 +352,30 @@ def test_classify_items_marked_as_listitem_type():
 def test_classify_full_tree_off_keeps_lean_behavior():
     assert uc._classify("HyperlinkControl", "x", full_tree=False) is None
 
+
+class _FakeScrollPattern:
+    HorizontallyScrollable = False
+    VerticallyScrollable = True
+    HorizontalScrollPercent = -1
+    VerticalScrollPercent = 62.0
+
+
+class _FakeScrollNode:
+    ControlTypeName = "PaneControl"
+    Name = "内容区"
+
+    def GetScrollPattern(self):
+        return _FakeScrollPattern()
+
+
+def test_is_scrollable_detects_vertical():
+    node = _FakeScrollNode()
+    assert uc._is_scrollable(node) is True
+
+
+def test_is_scrollable_false_when_no_pattern():
+    class N:
+        def GetScrollPattern(self):
+            return None
+    assert uc._is_scrollable(N()) is False
+
