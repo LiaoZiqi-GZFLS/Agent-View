@@ -103,6 +103,7 @@ class Settings(BaseSettings):
     # Windows-MCP 工具组开关
     input_tools_enabled: bool = True       # Move/Shortcut/Wait/WaitFor/Multi*
     window_tools_enabled: bool = True      # App/Process 工具组
+    system_tools_enabled: bool = True      # Clipboard/Notification/Registry
 
     # Code execution and file operations
     code_sandbox_mode: Literal["restricted", "confirm_each", "unrestricted"] = "restricted"
