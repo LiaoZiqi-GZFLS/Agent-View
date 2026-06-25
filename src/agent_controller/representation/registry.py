@@ -54,6 +54,7 @@ class ElementRegistry:
             "scrollbar": "scroll",
             "window_button": "wbtn",
             "slider": "sld",
+            "scrollable": "scroll_area",
         }
         return mapping.get(element_type, "el")
 

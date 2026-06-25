@@ -219,3 +219,20 @@ def test_markup_without_window_has_no_header():
     rep = ScreenRepresentation(elements)
     markup = rep.to_markup()
     assert not markup.startswith("# window")
+
+
+def test_scrollable_element_gets_scroll_area_prefix_and_state():
+    from agent_controller.perception.detector import UIElement
+    from agent_controller.representation.registry import ElementRegistry
+    from agent_controller.representation.formatter import ScreenRepresentation
+
+    el = UIElement(type="scrollable", bbox=(0, 0, 100, 200),
+                   confidence=0.99, text="内容区", state="v=62%")
+    reg = ElementRegistry()
+    marked = reg.assign_ids([el])
+    assert marked[0].element_id == "scroll_area_1"
+
+    markup = ScreenRepresentation([el]).to_markup()
+    assert "[scroll_area_1] scrollable" in markup
+    assert '"内容区"' in markup
+    assert "[v=62%]" in markup
