@@ -105,6 +105,11 @@ class Settings(BaseSettings):
     window_tools_enabled: bool = True      # App/Process 工具组
     system_tools_enabled: bool = True      # Clipboard/Notification/Registry
 
+    # FileSystem 扩展工具
+    filesystem_tool_enabled: bool = True   # FileSystem 扩展工具
+    scrape_tool_enabled: bool = True       # Scrape 网页抓取
+    powershell_tool_enabled: bool = False  # 全开放 PowerShell（默认关，需显式开 + 确认）
+
     # Code execution and file operations
     code_sandbox_mode: Literal["restricted", "confirm_each", "unrestricted"] = "restricted"
     code_working_dir: str = "."
