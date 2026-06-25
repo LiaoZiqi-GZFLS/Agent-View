@@ -120,3 +120,26 @@ def test_manager_replan_llm_error_keeps_remaining():
     assert [s.goal for s in plan.subtasks] == ["keep me"]
     assert plan.subtasks[0].context == "ctx"
     assert plan.subtasks[0].status == "pending"  # fresh pending copies
+
+
+def test_manager_plan_default_omits_temperature():
+    # Back-compat: a 2-arg _complete stub must still work (no temperature passed).
+    seen = {}
+    m = Manager(model="test-model", api_key="x")
+    m._complete = lambda prompt, system: seen.setdefault("args", (prompt, system)) and '[{"goal": "a"}]'
+    plan = m.plan("task", "markup")
+    assert [s.goal for s in plan.subtasks] == ["a"]
+    assert "args" in seen  # called with exactly (prompt, system)
+
+
+def test_manager_plan_passes_temperature_when_set():
+    seen = {}
+
+    def stub(prompt, system, temperature=None):
+        seen["temperature"] = temperature
+        return '[{"goal": "a"}]'
+
+    m = Manager(model="test-model", api_key="x")
+    m._complete = stub
+    m.plan("task", "markup", temperature=0.7)
+    assert seen["temperature"] == 0.7

@@ -48,3 +48,11 @@ class SubtaskOutcome:
     result: str = ""                   # Worker's final_answer text (or error text)
     error: bool = False                # True if agent.run raised / signaled failure
     observation_changed: bool = False  # did the screen change during the subtask?
+
+
+@dataclass
+class JudgeResult:
+    """Outcome of a listwise plan comparison (Phase 4). Ephemeral — not persisted."""
+
+    best_index: int = 0    # index into the candidate list; always valid (clamped)
+    reason: str = ""       # judge's short rationale (for logging/markup)

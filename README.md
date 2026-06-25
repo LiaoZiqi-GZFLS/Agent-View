@@ -83,6 +83,10 @@ python -m agent_controller.cli "打开计算器，计算 1 + 1"
 | `PLANNING_MAX_SUBTASKS` | `20` | 子任务循环硬上限 |
 | `PLANNING_MAX_FAILURES` | `3` | 连续子任务失败次数上限，达到则中止 |
 | `PLANNING_REPLAN` | `true` | 每个子任务后重规划（PHP）；`false` 为一次性规划 |
+| `PLANNING_BON_ENABLED` | `false` | 计划级 Behavior Best-of-N（仅首次规划，默认关）|
+| `PLANNING_BON_N` | `3` | 采样的候选计划数 |
+| `PLANNING_BON_TEMPERATURE` | `0.7` | 候选多样性采样温度 |
+| `PLANNING_JUDGE_MODEL` | — | 评审模型，空则回退 `PLANNING_MODEL` → `LLM_MODEL` |
 | `REFLECTION_ENABLED` | `true` | 每次任务结束后自动调用 LLM 生成反思与标签 |
 | `REFLECTION_MODEL` | — | 反思专用模型，空则用 `LLM_MODEL` |
 | `EXPERIENCE_AUTO_EXTRACT` | `true` | 自动从成功轨迹簇中提取可复用 `ExperienceSkill` |

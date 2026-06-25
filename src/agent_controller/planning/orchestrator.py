@@ -11,6 +11,7 @@ from typing import Callable, List, Optional
 
 from agent_controller.agent.verify import classify_change
 from agent_controller.config import settings
+from agent_controller.planning.behavior import BestOfNPlanner
 from agent_controller.planning.manager import Manager
 from agent_controller.planning.models import Subtask
 from agent_controller.planning.worker import Worker
@@ -62,7 +63,10 @@ class Orchestrator:
             return self.agent.run(task)
 
     def _run(self, task: str) -> str:
-        plan = self.manager.plan(task, self._perceive())
+        if settings.planning_bon_enabled:
+            plan = BestOfNPlanner(self.manager).plan(task, self._perceive())
+        else:
+            plan = self.manager.plan(task, self._perceive())
         completed: List[Subtask] = []
         failures = 0
         guard = 0

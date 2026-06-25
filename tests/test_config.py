@@ -130,3 +130,24 @@ def test_phase3_config_defaults():
     assert settings.experience_skill_extract_threshold == 3
     assert settings.experience_store_path.endswith("experience_skills.json")
     assert settings.anti_patterns_path.endswith("anti_patterns.json")
+
+
+def test_phase4_bon_config_defaults():
+    s = Settings()
+    assert s.planning_bon_enabled is False
+    assert s.planning_bon_n == 3
+    assert s.planning_bon_temperature == 0.7
+    assert s.planning_judge_model == ""
+
+
+def test_phase4_bon_env_overrides(monkeypatch):
+    monkeypatch.setenv("PLANNING_BON_ENABLED", "true")
+    monkeypatch.setenv("PLANNING_BON_N", "5")
+    monkeypatch.setenv("PLANNING_BON_TEMPERATURE", "0.9")
+    monkeypatch.setenv("PLANNING_JUDGE_MODEL", "gpt-4o")
+    from agent_controller.config import Settings
+    s = Settings()
+    assert s.planning_bon_enabled is True
+    assert s.planning_bon_n == 5
+    assert s.planning_bon_temperature == 0.9
+    assert s.planning_judge_model == "gpt-4o"

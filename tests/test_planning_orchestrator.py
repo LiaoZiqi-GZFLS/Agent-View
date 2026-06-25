@@ -45,6 +45,7 @@ def _patch_orch_settings(replan=True, max_subtasks=20, max_failures=3):
     st.planning_replan = replan
     st.planning_max_subtasks = max_subtasks
     st.planning_max_failures = max_failures
+    st.planning_bon_enabled = False  # Phase 4: off unless a test opts in
     return st
 
 
@@ -157,5 +158,41 @@ def test_unexpected_error_falls_back_to_flat_run():
         result = orch.run("task")
         assert result == "flat-result"
         assert agent.calls == ["task"]
+    finally:
+        patch.stopall()
+
+
+def test_bon_enabled_routes_initial_plan_through_bestofn():
+    st = _patch_orch_settings(replan=False)
+    st.planning_bon_enabled = True
+    try:
+        manager = _FakeManager(Plan(subtasks=[Subtask(goal="a")]))
+        worker = _FakeWorker()
+        with patch(
+            "agent_controller.planning.orchestrator.BestOfNPlanner"
+        ) as MockBoN:
+            MockBoN.return_value.plan.return_value = Plan(subtasks=[Subtask(goal="z")])
+            result = _make_orch(manager, worker).run("task")
+        MockBoN.assert_called_once_with(manager)
+        MockBoN.return_value.plan.assert_called_once()
+        assert worker.calls == ["z"]  # plan came from BestOfNPlanner, not manager
+        assert "all subtasks done" in result
+    finally:
+        patch.stopall()
+
+
+def test_bon_disabled_uses_manager_directly():
+    st = _patch_orch_settings(replan=False)
+    st.planning_bon_enabled = False
+    try:
+        manager = _FakeManager(Plan(subtasks=[Subtask(goal="a")]))
+        worker = _FakeWorker()
+        with patch(
+            "agent_controller.planning.orchestrator.BestOfNPlanner"
+        ) as MockBoN:
+            result = _make_orch(manager, worker).run("task")
+        MockBoN.assert_not_called()
+        assert worker.calls == ["a"]
+        assert "all subtasks done" in result
     finally:
         patch.stopall()

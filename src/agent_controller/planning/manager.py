@@ -77,8 +77,15 @@ class Manager:
         self.api_key = api_key if api_key is not None else settings.llm_api_key
         self.base_url = base_url or settings.llm_base_url
 
-    def _complete(self, prompt: str, system: str) -> str:
-        """One LLM round-trip. Overridden in tests."""
+    def _complete(self, prompt: str, system: str, temperature=None) -> str:
+        """One LLM round-trip. Overridden in tests.
+
+        temperature is threaded only when not None so the default planning call
+        is byte-for-byte unchanged (and 2-arg test stubs keep working).
+        """
+        kwargs = {}
+        if temperature is not None:
+            kwargs["temperature"] = temperature
         resp = litellm.completion(
             model=self.model,
             api_key=self.api_key or None,
@@ -87,20 +94,25 @@ class Manager:
                 {"role": "system", "content": system},
                 {"role": "user", "content": prompt},
             ],
+            **kwargs,
         )
         choice = resp.choices[0] if resp.choices else None
         message = getattr(choice, "message", None) if choice else None
         content = getattr(message, "content", None) if message else None
         return (content or "").strip()
 
-    def plan(self, task: str, observation: str) -> Plan:
+    def plan(self, task: str, observation: str, temperature=None) -> Plan:
         prompt = (
             f"用户任务：{task}\n\n"
             f"当前屏幕：\n{observation}\n\n"
             "请把任务拆解为有序子任务。"
         )
         try:
-            subs = parse_subtasks(self._complete(prompt, _PLAN_SYS))
+            if temperature is None:
+                raw = self._complete(prompt, _PLAN_SYS)
+            else:
+                raw = self._complete(prompt, _PLAN_SYS, temperature=temperature)
+            subs = parse_subtasks(raw)
         except Exception:  # noqa: BLE001 - planning must never break the run
             logger.warning("Manager.plan failed; falling back to single subtask", exc_info=True)
             subs = []
