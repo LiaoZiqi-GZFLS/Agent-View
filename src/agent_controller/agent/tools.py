@@ -916,3 +916,66 @@ class WaitTool(Tool):
             return f"Waited {seconds}s"
         except Exception as exc:  # noqa: BLE001
             return f"Error: {exc}"
+
+
+class WaitForTool(Tool):
+    name = "wait_for"
+    description = "主动等待直到目标出现：按文本、元素 ID 或窗口标题轮询屏幕。"
+    inputs = {
+        "kind": {
+            "type": "string",
+            "description": "等待类型：text / element / window",
+        },
+        "value": {
+            "type": "string",
+            "description": "要等待的目标值（文本片段、元素 ID 或窗口标题）",
+        },
+        "timeout": {
+            "type": "number",
+            "description": "最长等待秒数，默认 10",
+            "default": 10,
+            "nullable": True,
+        },
+        "interval": {
+            "type": "number",
+            "description": "轮询间隔秒数，默认 0.5",
+            "default": 0.5,
+            "nullable": True,
+        },
+    }
+    output_type = "string"
+
+    def __init__(self):
+        super().__init__()
+        self.executor = _EXECUTOR
+
+    def forward(self, kind: str, value: str, timeout: float = 10, interval: float = 0.5) -> str:
+        try:
+            kind = kind.lower()
+            if kind == "focus":
+                kind = "element"
+            elapsed = 0.0
+            while True:
+                try:
+                    rep = get_screen_representation()
+                except Exception:  # noqa: BLE001
+                    rep = None
+                if rep is not None:
+                    if kind == "text":
+                        markup = rep.to_markup() or ""
+                        if value in markup:
+                            return f"found: '{value}' (text) after {elapsed:.1f}s"
+                    elif kind == "element":
+                        if ground_target(rep, value, window=rep.window) is not None:
+                            return f"found: '{value}' (element) after {elapsed:.1f}s"
+                    elif kind == "window":
+                        window = getattr(rep, "window", None)
+                        title = getattr(window, "title", "")
+                        if value in title:
+                            return f"found: '{value}' (window) after {elapsed:.1f}s"
+                if elapsed >= timeout:
+                    return f"timeout: {value} not found in {timeout}s"
+                self.executor.wait(interval)
+                elapsed += interval
+        except Exception as exc:  # noqa: BLE001
+            return f"Error: {exc}"

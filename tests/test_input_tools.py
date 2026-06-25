@@ -44,3 +44,37 @@ def test_wait_tool_sleeps(monkeypatch):
     out = tools.WaitTool().forward(1.5)
     ex.wait.assert_called_once_with(1.5)
     assert "1.5" in out
+
+
+def test_wait_for_text_hits_immediately(monkeypatch):
+    ex = MagicMock()
+    monkeypatch.setattr(tools, "_EXECUTOR", ex)
+    rep = MagicMock()
+    rep.to_markup.return_value = "[btn_1] button \"保存\" at (1,2,3,4)"
+    rep.window = None
+    monkeypatch.setattr(tools, "get_screen_representation", lambda: rep)
+    out = tools.WaitForTool().forward("text", "保存", timeout=2, interval=0.1)
+    assert "found" in out and "保存" in out
+
+
+def test_wait_for_text_times_out(monkeypatch):
+    ex = MagicMock()
+    monkeypatch.setattr(tools, "_EXECUTOR", ex)
+    rep = MagicMock()
+    rep.to_markup.return_value = "[btn_1] button \"x\" at (1,2,3,4)"
+    rep.window = None
+    monkeypatch.setattr(tools, "get_screen_representation", lambda: rep)
+    out = tools.WaitForTool().forward("text", "保存", timeout=0.3, interval=0.1)
+    assert out.startswith("timeout:")
+
+
+def test_wait_for_element_uses_ground_target(monkeypatch):
+    ex = MagicMock()
+    monkeypatch.setattr(tools, "_EXECUTOR", ex)
+    rep = MagicMock()
+    rep.to_markup.return_value = ""
+    rep.window = None
+    monkeypatch.setattr(tools, "get_screen_representation", lambda: rep)
+    monkeypatch.setattr(tools, "ground_target", lambda rep, t, window=None: (1, 1, None))
+    out = tools.WaitForTool().forward("element", "btn_1", timeout=1, interval=0.1)
+    assert "found" in out
