@@ -1,10 +1,11 @@
 """Post-run reflection: ask an LLM to summarize the outcome and tag it."""
 import json
 import logging
+from datetime import datetime
 from typing import List, Optional, Tuple
 
 from agent_controller.config import settings
-from agent_controller.memory.models import TrajectoryStep
+from agent_controller.memory.models import TrajectoryStep, AntiPattern
 
 logger = logging.getLogger(__name__)
 
@@ -20,15 +21,26 @@ class ReflectionEngine:
         task: str,
         steps: List[TrajectoryStep],
         error: Optional[BaseException] = None,
-    ) -> Tuple[str, List[str]]:
-        """Return (reflection, tags). Never raises."""
+    ) -> Tuple[str, List[str], Optional[AntiPattern]]:
+        """Return (reflection, tags, optional_anti_pattern). Never raises."""
         try:
             prompt = self._build_prompt(task, steps, error)
             raw = self._complete(prompt, system=self._system_prompt())
-            return self._parse(raw)
+            reflection, tags, workaround = self._parse(raw)
+            anti = None
+            if error is not None:
+                anti = AntiPattern(
+                    symptom=str(error),
+                    cause=reflection,
+                    workaround=workaround,
+                    tags=tags,
+                    source_task=task,
+                    created_at=datetime.now().isoformat(timespec="seconds"),
+                )
+            return reflection, tags, anti
         except Exception:  # noqa: BLE001
             logger.warning("Reflection failed; returning empty reflection", exc_info=True)
-            return "", []
+            return "", [], None
 
     def _build_prompt(
         self,
@@ -47,7 +59,7 @@ class ReflectionEngine:
             f"Steps:\n{step_lines}\n\n"
             "Summarize in 1-2 sentences what was the key to success or the root cause of failure, "
             "and what to watch or avoid next time. "
-            'Return only JSON: {"reflection": "...", "tags": ["..."]}'
+            'Return only JSON: {"reflection": "...", "tags": ["..."], "workaround": "..."}'
         )
 
     def _system_prompt(self) -> str:
@@ -67,13 +79,14 @@ class ReflectionEngine:
         resp = completion(**kwargs)
         return resp.choices[0].message.content
 
-    def _parse(self, raw: str) -> Tuple[str, List[str]]:
+    def _parse(self, raw: str) -> Tuple[str, List[str], str]:
         if not raw:
-            return "", []
+            return "", [], ""
         try:
             data = json.loads(raw)
             reflection = data.get("reflection", "")
             tags = data.get("tags", []) if isinstance(data.get("tags"), list) else []
-            return reflection, tags
+            workaround = data.get("workaround", "")
+            return reflection, tags, workaround
         except json.JSONDecodeError:
-            return "", []
+            return "", [], ""

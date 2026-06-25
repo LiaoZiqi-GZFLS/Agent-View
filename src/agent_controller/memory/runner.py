@@ -74,9 +74,10 @@ def run_task(agent, task: str):
                 created_at = datetime.now().isoformat(timespec="seconds")
                 traj = recorder.to_trajectory(created_at=created_at)
                 traj.success = error is None
+                anti = None
                 if settings.reflection_enabled:
                     try:
-                        reflection, tags = ReflectionEngine(model=settings.reflection_model).reflect(
+                        reflection, tags, anti = ReflectionEngine(model=settings.reflection_model).reflect(
                             task, recorder.steps, error
                         )
                         traj.reflection = reflection
@@ -90,6 +91,11 @@ def run_task(agent, task: str):
                         anti_patterns_path=settings.anti_patterns_path,
                     )
                     store.add_trajectory(traj)
+                    if anti is not None:
+                        try:
+                            store.add_anti_pattern(anti)
+                        except Exception:  # noqa: BLE001
+                            logger.warning("Failed to persist anti-pattern", exc_info=True)
                 except Exception:  # noqa: BLE001
                     logger.warning("Failed to persist trajectory for task %r", task, exc_info=True)
                 if settings.experience_auto_extract:

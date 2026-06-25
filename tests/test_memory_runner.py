@@ -3,7 +3,7 @@ from unittest.mock import patch, MagicMock
 from agent_controller.memory.runner import run_task
 from agent_controller.memory.store import MemoryStore
 from agent_controller.memory.experience import ExperienceStore
-from agent_controller.memory.models import TrajectoryStep
+from agent_controller.memory.models import TrajectoryStep, AntiPattern
 
 
 class _Agent:
@@ -182,7 +182,7 @@ def test_failure_persists_with_reflection(tmp_path):
         with patch("agent_controller.memory.runner.get_active_window",
                    return_value=MagicMock(title="App")), \
              patch("agent_controller.memory.runner.ReflectionEngine") as MockEngine:
-            MockEngine.return_value.reflect.return_value = ("权限不足", ["permission"])
+            MockEngine.return_value.reflect.return_value = ("权限不足", ["permission"], None)
             agent = _Agent(exc=RuntimeError("权限不足"))
             try:
                 run_task(agent, "do it")
@@ -224,5 +224,35 @@ def test_auto_extract_runs_after_success(tmp_path):
             MockExtractor.return_value.extract.return_value = []
             run_task(_Agent(result="done"), "do it")
         MockExtractor.assert_called_once()
+    finally:
+        patch.stopall()
+
+
+def test_failed_run_extracts_anti_pattern(tmp_path):
+    st = _patch_settings(tmp_path)
+    st.reflection_enabled = True
+    st.experience_auto_extract = False
+    try:
+        with patch("agent_controller.memory.runner.get_active_window",
+                   return_value=MagicMock(title="App")), \
+             patch("agent_controller.memory.runner.ReflectionEngine") as MockEngine:
+            MockEngine.return_value.reflect.return_value = ("权限不足导致失败", ["permission"], AntiPattern(
+                symptom="权限不足",
+                cause="权限不足导致失败",
+                workaround="以管理员运行",
+                tags=["permission"],
+                source_task="do it",
+                created_at="2026-06-25T10:00:00",
+            ))
+            agent = _Agent(exc=RuntimeError("权限不足"))
+            try:
+                run_task(agent, "do it")
+            except RuntimeError:
+                pass
+        store = ExperienceStore(st.memory_path, st.experience_store_path, st.anti_patterns_path)
+        antis = store.load_anti_patterns()
+        assert len(antis) == 1
+        assert antis[0].tags == ["permission"]
+        assert antis[0].workaround == "以管理员运行"
     finally:
         patch.stopall()
