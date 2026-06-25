@@ -85,6 +85,7 @@ class Trajectory:
     tags: List[str] = field(default_factory=list)
     steps: List[TrajectoryStep] = field(default_factory=list)
     created_at: str = ""
+    tapped: bool = False
 
     def to_dict(self) -> dict:
         return {
@@ -95,6 +96,7 @@ class Trajectory:
             "tags": list(self.tags),
             "steps": [s.to_dict() for s in self.steps],
             "created_at": self.created_at,
+            "tapped": self.tapped,
         }
 
     @classmethod
@@ -107,6 +109,7 @@ class Trajectory:
             tags=d.get("tags", []),
             steps=[TrajectoryStep.from_dict(s) for s in d.get("steps", [])],
             created_at=d.get("created_at", ""),
+            tapped=d.get("tapped", False),
         )
 
 
