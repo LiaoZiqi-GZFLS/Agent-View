@@ -77,6 +77,12 @@ class Settings(BaseSettings):
     planning_max_failures: int = 3          # consecutive subtask failures → abort
     planning_replan: bool = True            # PHP; false = plan-once
 
+    # Phase 4: plan-level Behavior Best-of-N (opt-in; adds N-1 LLM calls).
+    planning_bon_enabled: bool = False       # master switch (default off — extra cost)
+    planning_bon_n: int = 3                   # candidate plans to sample
+    planning_bon_temperature: float = 0.7     # sampling temperature for diversity
+    planning_judge_model: str = ""            # "" → planning_model → llm_model
+
     # Phase 3: experience memory + reflection
     reflection_enabled: bool = True                  # REFLECTION_ENABLED
     reflection_model: Optional[str] = None           # REFLECTION_MODEL
