@@ -44,3 +44,10 @@ def test_require_confirm_denies_when_confirmer_denies(monkeypatch):
 def test_default_confirmer_denies_when_not_a_tty(monkeypatch):
     monkeypatch.setattr(confirm_mod.sys.stdin, "isatty", lambda: False)
     assert confirm_mod.default_confirmer("anything") is False
+
+
+def test_cli_imports_and_installs_confirmer():
+    import importlib
+    from agent_controller import cli  # noqa: F401
+    importlib.reload(cli)
+    assert confirm_mod._confirmer.get() is not None

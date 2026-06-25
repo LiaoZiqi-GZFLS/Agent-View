@@ -38,6 +38,7 @@ from agent_controller.agent.tools import (
     TypeTool,
     WriteFileTool,
 )
+from agent_controller.agent.confirm import default_confirmer, set_confirmer
 from agent_controller.config import settings
 from agent_controller.memory.runner import run_task
 from agent_controller.mcp.manager import McpManager
@@ -230,6 +231,9 @@ def main() -> int:
         raw_args = ["run"] + raw_args
 
     args = parser.parse_args(raw_args)
+
+    # 危险工具门控：交互式确认（非 TTY 自动拒绝）。
+    set_confirmer(default_confirmer)
 
     if args.command == "run":
         task = " ".join(args.task)
