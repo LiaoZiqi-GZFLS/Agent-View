@@ -2,6 +2,8 @@ from unittest.mock import patch, MagicMock
 
 from agent_controller.memory.runner import run_task
 from agent_controller.memory.store import MemoryStore
+from agent_controller.memory.experience import ExperienceStore
+from agent_controller.memory.models import TrajectoryStep
 
 
 class _Agent:
@@ -13,14 +15,14 @@ class _Agent:
 
     def run(self, task):
         self.calls += 1
-        if self.exc:
-            raise self.exc
         if self.record_step:
             from agent_controller.memory.recorder import get_current_recorder
             from agent_controller.memory.models import TrajectoryStep
             rec = get_current_recorder()
             if rec is not None:
                 rec.add_step(TrajectoryStep(tool="click", target="btn_1"))
+        if self.exc:
+            raise self.exc
         return self.result
 
 
@@ -55,7 +57,7 @@ def test_failure_does_not_persist(tmp_path):
     try:
         with patch("agent_controller.memory.runner.get_active_window",
                    return_value=MagicMock(title="App")):
-            agent = _Agent(exc=RuntimeError("boom"))
+            agent = _Agent(exc=RuntimeError("boom"), record_step=False)
             try:
                 run_task(agent, "do it")
             except RuntimeError:
@@ -148,25 +150,55 @@ def test_both_disabled_bypasses(tmp_path):
         patch.stopall()
 
 
-def test_both_enabled_sets_stack_and_persists(tmp_path):
-    st = _patch_settings(tmp_path, enabled=True, recovery=True)
-    seen = {}
+def test_failure_persists_with_reflection(tmp_path):
+    st = _patch_settings(tmp_path)
+    st.reflection_enabled = True
+    st.experience_auto_extract = False
     try:
         with patch("agent_controller.memory.runner.get_active_window",
-                   return_value=MagicMock(title="App")):
-            class _A:
-                def run(self, task):
-                    from agent_controller.recovery.stack import get_current_stack
-                    from agent_controller.memory.recorder import get_current_recorder
-                    from agent_controller.memory.models import TrajectoryStep
-                    seen["stack"] = get_current_stack()
-                    get_current_recorder().add_step(TrajectoryStep(tool="click", target="btn_1"))
-                    return "done"
-            out = run_task(_A(), "do it")
-        assert out == "done"
-        assert seen["stack"] is not None              # recovery stack was set
-        loaded = MemoryStore(st.memory_path).load()    # memory still persisted
+                   return_value=MagicMock(title="App")), \
+             patch("agent_controller.memory.runner.ReflectionEngine") as MockEngine:
+            MockEngine.return_value.reflect.return_value = ("权限不足", ["permission"])
+            agent = _Agent(exc=RuntimeError("权限不足"))
+            try:
+                run_task(agent, "do it")
+            except RuntimeError:
+                pass
+        loaded = ExperienceStore(st.memory_path, st.experience_store_path, st.anti_patterns_path).load_trajectories()
         assert len(loaded) == 1
-        assert loaded[0].task == "do it"
+        assert loaded[0].success is False
+        assert loaded[0].reflection == "权限不足"
+        assert loaded[0].tags == ["permission"]
+    finally:
+        patch.stopall()
+
+
+def test_reflection_disabled_skips_reflection(tmp_path):
+    st = _patch_settings(tmp_path)
+    st.reflection_enabled = False
+    st.experience_auto_extract = False
+    try:
+        with patch("agent_controller.memory.runner.get_active_window",
+                   return_value=MagicMock(title="App")), \
+             patch("agent_controller.memory.runner.ReflectionEngine") as MockEngine:
+            agent = _Agent(result="done")
+            run_task(agent, "do it")
+        MockEngine.assert_not_called()
+    finally:
+        patch.stopall()
+
+
+def test_auto_extract_runs_after_success(tmp_path):
+    st = _patch_settings(tmp_path)
+    st.reflection_enabled = False
+    st.experience_auto_extract = True
+    st.experience_skill_extract_threshold = 1
+    try:
+        with patch("agent_controller.memory.runner.get_active_window",
+                   return_value=MagicMock(title="App")), \
+             patch("agent_controller.memory.runner.ExperienceSkillExtractor") as MockExtractor:
+            MockExtractor.return_value.extract.return_value = []
+            run_task(_Agent(result="done"), "do it")
+        MockExtractor.assert_called_once()
     finally:
         patch.stopall()

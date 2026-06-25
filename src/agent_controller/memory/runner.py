@@ -21,7 +21,9 @@ from agent_controller.memory.recorder import (
     set_current_recorder,
     clear_current_recorder,
 )
-from agent_controller.memory.store import MemoryStore
+from agent_controller.memory.experience import ExperienceStore
+from agent_controller.memory.reflection import ReflectionEngine
+from agent_controller.memory.skill_extractor import ExperienceSkillExtractor
 from agent_controller.recovery.stack import (
     CheckpointStack,
     set_current_stack,
@@ -52,26 +54,58 @@ def run_task(agent, task: str):
     if rec_on:
         set_current_stack(CheckpointStack(stuck_threshold=settings.recovery_stuck_threshold))
 
+    result = None
+    error = None
     try:
         if plan_on:
             result = Orchestrator(agent).run(task)
         else:
             result = agent.run(task)
+    except Exception as exc:  # noqa: BLE001
+        error = exc
+        raise
     finally:
         if mem_on:
             clear_current_recorder()
         if rec_on:
             clear_current_stack()
+        if mem_on and recorder is not None and recorder.steps:
+            try:
+                created_at = datetime.now().isoformat(timespec="seconds")
+                traj = recorder.to_trajectory(created_at=created_at)
+                traj.success = error is None
+                if settings.reflection_enabled:
+                    try:
+                        reflection, tags = ReflectionEngine(model=settings.reflection_model).reflect(
+                            task, recorder.steps, error
+                        )
+                        traj.reflection = reflection
+                        traj.tags = tags
+                    except Exception:  # noqa: BLE001
+                        logger.warning("Reflection failed for task %r", task, exc_info=True)
+                try:
+                    store = ExperienceStore(
+                        memory_path=settings.memory_path,
+                        skills_path=settings.experience_store_path,
+                        anti_patterns_path=settings.anti_patterns_path,
+                    )
+                    store.add_trajectory(traj)
+                except Exception:  # noqa: BLE001
+                    logger.warning("Failed to persist trajectory for task %r", task, exc_info=True)
+                if settings.experience_auto_extract:
+                    try:
+                        extractor = ExperienceSkillExtractor(
+                            threshold=settings.experience_skill_extract_threshold,
+                        )
+                        new_skills = extractor.extract(store.load_trajectories())
+                        for skill in new_skills:
+                            store.add_skill(skill)
+                    except Exception:  # noqa: BLE001
+                        logger.warning("Experience skill extraction failed", exc_info=True)
+            except Exception:  # noqa: BLE001
+                logger.warning("Failed to process memory for task %r", task, exc_info=True)
 
-    # Persist only a non-empty successful trajectory. An empty path is not a
-    # useful recall example and would overwrite a prior good one (same task).
-    if recorder is not None and recorder.steps:
-        try:
-            traj = recorder.to_trajectory(
-                created_at=datetime.now().isoformat(timespec="seconds")
-            )
-            MemoryStore(settings.memory_path).add(traj)
-        except Exception:  # noqa: BLE001 - recording must never break the task
-            logger.warning("Failed to persist trajectory for task %r", task, exc_info=True)
+    if error is not None:
+        raise error
 
     return result
