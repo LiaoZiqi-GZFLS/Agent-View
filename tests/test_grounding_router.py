@@ -89,3 +89,26 @@ def test_zero_applicability_expert_not_consulted():
     out = r.resolve(_q())
     assert out.candidate is None
     assert skip.grounded is False
+
+
+def test_uitars_short_circuits_before_vision_llm():
+    # Both are vision experts; UI-TARS has higher applicability (tried first) and
+    # returns 0.85 >= threshold, so the generic VisionLLM expert is never run.
+    uitars = _StubExpert("uitars", 0.2, _cand(0.85, "uitars"), is_vision=True)
+    vision_llm = _StubExpert("vision", 0.1, _cand(0.7, "vision"), is_vision=True)
+    r = GroundingRouter(experts=[vision_llm, uitars], threshold=0.6, escalate=True)
+    out = r.resolve(_q())
+    assert out.escalated is True
+    assert out.candidate.expert == "uitars"
+    assert vision_llm.grounded is False
+
+
+def test_vision_llm_fallback_when_uitars_misses():
+    # UI-TARS returns None (parse miss / endpoint error) ⇒ VisionLLM provides
+    # the candidate.
+    uitars = _StubExpert("uitars", 0.2, None, is_vision=True)
+    vision_llm = _StubExpert("vision", 0.1, _cand(0.7, "vision"), is_vision=True)
+    r = GroundingRouter(experts=[uitars, vision_llm], threshold=0.6, escalate=True)
+    out = r.resolve(_q())
+    assert out.candidate.expert == "vision"
+    assert uitars.grounded is True
