@@ -20,6 +20,7 @@ class Settings(BaseSettings):
     vision_api_key: str | None = None
     vision_base_url: str = ""
 
+
     # Detection
     detector_backend: Literal["mock", "opencv", "omniparser"] = "opencv"
 
@@ -40,6 +41,18 @@ class Settings(BaseSettings):
 
     # OCR
     ocr_backend: Literal["paddleocr", "easyocr"] = "paddleocr"
+
+    # OCR device for PaddleOCR: "auto" uses GPU when a CUDA-enabled paddle build
+    # is present (else CPU), "gpu" forces GPU, "cpu" forces CPU. Best-effort —
+    # an unavailable GPU degrades to CPU rather than raising.
+    ocr_device: Literal["auto", "gpu", "cpu"] = "auto"
+
+    # OCR only the active (foreground) window region instead of the whole
+    # desktop. On CPU, full-screen OCR runs ~0.8s per text region (60-100s on a
+    # busy desktop, tripping the sandbox timeout); cropping to the foreground
+    # window cuts that to the handful of regions the agent actually acts on.
+    # Best-effort: no usable foreground window => full-screen OCR (the fallback).
+    perception_ocr_active_window_only: bool = True
 
     # OmniParser
     omniparser_weights_dir: str = "weights"
