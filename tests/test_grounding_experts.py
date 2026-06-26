@@ -376,3 +376,13 @@ def test_default_experts_orders_uitars_before_vision_llm():
     types = [type(e) for e in default_experts()]
     assert UiTarsExpert in types and _VisionLLMExpert in types
     assert types.index(UiTarsExpert) < types.index(_VisionLLMExpert)
+
+
+def test_uitars_settings_defaults():
+    from agent_controller.config import settings
+
+    assert settings.grounding_uitars_enabled is False
+    assert settings.grounding_uitars_model == ""
+    assert settings.grounding_uitars_coord_space == "normalized_1000"
+    assert settings.grounding_uitars_confidence == 0.85
+    assert settings.grounding_uitars_applicability == 0.2
