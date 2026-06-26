@@ -55,3 +55,13 @@ def test_parse_unparseable_returns_none():
 
 def test_parse_empty_returns_none():
     assert parse_uitars_coords("", (1000, 1000), "normalized_1000") is None
+
+
+def test_parse_whitespace_only_returns_none():
+    assert parse_uitars_coords("   \n\t ", (1000, 1000), "normalized_1000") is None
+
+
+def test_legit_normalized_1000_x_one_not_flipped():
+    # (1, 500): x<=1.0 but y=500>1.0, so the AND guard keeps it normalized_1000
+    # (NOT misdetected as normalized_1). 1/1000*1000=1, 500/1000*1000=500.
+    assert parse_uitars_coords("(1,500)", (1000, 1000), "normalized_1000") == (1, 500)

@@ -39,7 +39,10 @@ def _extract_pair(raw: str) -> Optional[Tuple[float, float]]:
     except Exception:  # noqa: BLE001 - not JSON; fall through to regex
         pass
     # First two numbers anywhere — covers (x,y), click(start_box='(x,y)'),
-    # <|box_start|>(x,y)<|box_end|>, "x y", etc.
+    # <|box_start|>(x,y)<|box_end|>, "x y", etc. Accepted risk: a verbose reply
+    # with incidental leading numbers could mis-parse, but build_uitars_prompt
+    # constrains UI-TARS to emit only the coordinate, and the grounding router's
+    # confidence gate + fallback cover a stray misparse (best-effort layer).
     nums = _NUM_RE.findall(raw)
     if len(nums) >= 2:
         return float(nums[0]), float(nums[1])
@@ -60,7 +63,11 @@ def parse_uitars_coords(
     w, h = image_size
 
     space = coord_space
-    # Defensive auto-detect only when the caller expected normalized_1000.
+    # Defensive auto-detect only when the caller expected normalized_1000. The
+    # OR/AND asymmetry is intentional: any value > 1000 cannot be [0,1000]-
+    # normalized, so a single out-of-range axis flips the whole pair to absolute;
+    # whereas only *both* axes <= 1.0 signals [0,1] normalization (a legit
+    # coordinate like (1, 500) keeps normalized_1000 because y=500 > 1.0).
     if space == "normalized_1000":
         if x > 1000 or y > 1000:
             space = "absolute"
