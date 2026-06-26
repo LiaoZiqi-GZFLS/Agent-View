@@ -64,6 +64,18 @@ class Settings(BaseSettings):
     grounding_confidence_threshold: float = 0.6  # short-circuit bar in the router
     grounding_escalate_to_vision: bool = True    # escalate to the Vision LLM expert
 
+    # UI-TARS grounding expert (Phase: local-model vision grounding). Off by
+    # default ⇒ applicability 0.0 ⇒ no behavior change. Served behind a local
+    # OpenAI-compatible endpoint (vLLM/SGLang). Confidence 0.85 >= the 0.6
+    # threshold so a hit short-circuits the generic VisionLLM expert.
+    grounding_uitars_enabled: bool = False         # GROUNDING_UITARS_ENABLED
+    grounding_uitars_model: str = ""               # served UI-TARS model name
+    grounding_uitars_base_url: str = ""            # OpenAI-compatible endpoint
+    grounding_uitars_api_key: str = ""
+    grounding_uitars_coord_space: str = "normalized_1000"  # normalized_1000 / normalized_1 / absolute
+    grounding_uitars_confidence: float = 0.85      # candidate confidence
+    grounding_uitars_applicability: float = 0.2    # router try-order weight (> VisionLLM's 0.1)
+
     # Action memory (record successful trajectories, recall on similar tasks)
     memory_enabled: bool = True
     memory_path: str = "memory/trajectories.json"

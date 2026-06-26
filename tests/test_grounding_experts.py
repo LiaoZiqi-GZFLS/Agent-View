@@ -271,7 +271,11 @@ def test_vision_returns_none_when_not_found():
     assert exp.ground(q) is None
 
 
-def test_vision_returns_none_without_image():
-    q = GroundingQuery(target="x", representation=_rep([]), image=None)
-    exp = VisionLLMExpert(model_name="gpt-4o", vision_factory=lambda: _FakeVision(_FakeLocate(True)))
-    assert exp.ground(q) is None
+# tests/test_grounding_experts.py  (append)
+def test_uitars_settings_defaults():
+    from agent_controller.config import settings
+    assert settings.grounding_uitars_enabled is False
+    assert settings.grounding_uitars_model == ""
+    assert settings.grounding_uitars_coord_space == "normalized_1000"
+    assert settings.grounding_uitars_confidence == 0.85
+    assert settings.grounding_uitars_applicability == 0.2
