@@ -308,13 +308,93 @@ class VisionLLMExpert(GroundingExpert):
         )
 
 
+from agent_controller.grounding.uitars import build_uitars_prompt, parse_uitars_coords
+
+
+class UiTarsExpert(GroundingExpert):
+    """UI-TARS grounding via a local OpenAI-compatible endpoint.
+
+    Escalation-phase only (``is_vision``). Default-off: when
+    ``grounding_uitars_enabled`` is False or no model is configured,
+    ``applicability`` is 0.0 and the expert never runs — today's behavior.
+    """
+
+    name = "uitars"
+    is_vision = True
+
+    def __init__(
+        self,
+        model_name=None,
+        base_url=None,
+        api_key=None,
+        coord_space=None,
+        confidence=None,
+        applicability=None,
+        enabled=None,
+        vision_factory=None,
+    ):
+        self._model_name = (
+            settings.grounding_uitars_model if model_name is None else model_name
+        )
+        self._base_url = (
+            settings.grounding_uitars_base_url if base_url is None else base_url
+        )
+        self._api_key = (
+            settings.grounding_uitars_api_key if api_key is None else api_key
+        )
+        self._coord_space = (
+            settings.grounding_uitars_coord_space if coord_space is None else coord_space
+        )
+        self._confidence = (
+            settings.grounding_uitars_confidence if confidence is None else confidence
+        )
+        self._applicability = (
+            settings.grounding_uitars_applicability
+            if applicability is None
+            else applicability
+        )
+        self._enabled = (
+            settings.grounding_uitars_enabled if enabled is None else enabled
+        )
+        self._vision_factory = vision_factory
+
+    def applicability(self, query: GroundingQuery) -> float:
+        if not query.target.strip() or not self._enabled or not self._model_name:
+            return 0.0
+        return self._applicability
+
+    def _vision(self):
+        if self._vision_factory is not None:
+            return self._vision_factory()
+        from agent_controller.agent.vision import VisionModel
+
+        return VisionModel(
+            model=self._model_name, api_key=self._api_key, base_url=self._base_url
+        )
+
+    def ground(self, query: GroundingQuery) -> Optional[GroundingCandidate]:
+        if query.image is None:
+            return None
+        try:
+            prompt = build_uitars_prompt(query.target)
+            raw = self._vision().complete(query.image, prompt)
+            coords = parse_uitars_coords(raw, query.image.size, self._coord_space)
+        except Exception:  # noqa: BLE001 - UI-TARS grounding is best-effort
+            logger.debug("UiTarsExpert failed", exc_info=True)
+            return None
+        if coords is None:
+            return None
+        return GroundingCandidate(coords[0], coords[1], self._confidence, self.name)
+
+
 def default_experts() -> List[GroundingExpert]:
-    """The six experts, constructed cheaply (no model load until ground())."""
+    """The experts, constructed cheaply (no model load until ground())."""
     return [
         ExplicitReferenceExpert(),
         TextExpert(),
         UIAExpert(),
         VisionDetectorExpert(),
         PlaywrightDomExpert(),
+        UiTarsExpert(),
         VisionLLMExpert(),
     ]

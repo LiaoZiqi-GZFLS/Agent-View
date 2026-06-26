@@ -277,10 +277,102 @@ def test_vision_returns_none_without_image():
     assert exp.ground(q) is None
 
 
-def test_uitars_settings_defaults():
-    from agent_controller.config import settings
-    assert settings.grounding_uitars_enabled is False
-    assert settings.grounding_uitars_model == ""
-    assert settings.grounding_uitars_coord_space == "normalized_1000"
-    assert settings.grounding_uitars_confidence == 0.85
-    assert settings.grounding_uitars_applicability == 0.2
+from agent_controller.grounding.experts import (
+    UiTarsExpert,
+    default_experts,
+    VisionLLMExpert as _VisionLLMExpert,
+)
+
+
+class _FakeUiTarsVision:
+    def __init__(self, raw):
+        self._raw = raw
+        self.calls = []
+
+    def complete(self, image, prompt):
+        self.calls.append(prompt)
+        return self._raw
+
+
+class _ImgSized:
+    def __init__(self, size):
+        self.size = size
+
+
+def test_uitars_is_vision_flag():
+    assert UiTarsExpert(enabled=True, model_name="ui-tars").is_vision is True
+
+
+def test_uitars_inapplicable_when_disabled():
+    q = _query("提交按钮", [])
+    exp = UiTarsExpert(enabled=False, model_name="ui-tars")
+    assert exp.applicability(q) == 0.0
+
+
+def test_uitars_inapplicable_without_model():
+    q = _query("提交按钮", [])
+    exp = UiTarsExpert(enabled=True, model_name="")
+    assert exp.applicability(q) == 0.0
+
+
+def test_uitars_applicable_when_enabled_with_model():
+    q = _query("提交按钮", [])
+    exp = UiTarsExpert(enabled=True, model_name="ui-tars", applicability=0.2)
+    assert exp.applicability(q) == 0.2
+
+
+def test_uitars_grounds_with_mapped_coords():
+    fake = _FakeUiTarsVision("(500,300)")
+    q = GroundingQuery(
+        target="提交按钮", representation=_rep([]), image=_ImgSized((1000, 1000))
+    )
+    exp = UiTarsExpert(
+        enabled=True,
+        model_name="ui-tars",
+        coord_space="normalized_1000",
+        confidence=0.85,
+        applicability=0.2,
+        vision_factory=lambda: fake,
+    )
+    cand = exp.ground(q)
+    assert (cand.x, cand.y) == (500, 300)
+    assert cand.confidence == 0.85
+    assert cand.expert == "uitars"
+    assert cand.element is None
+    assert fake.calls  # the model was actually invoked
+
+
+def test_uitars_returns_none_without_image():
+    q = GroundingQuery(target="x", representation=_rep([]), image=None)
+    exp = UiTarsExpert(
+        enabled=True, model_name="ui-tars",
+        vision_factory=lambda: _FakeUiTarsVision("(1,1)"),
+    )
+    assert exp.ground(q) is None
+
+
+def test_uitars_returns_none_on_unparseable_reply():
+    fake = _FakeUiTarsVision("I cannot locate it")
+    q = GroundingQuery(target="x", representation=_rep([]), image=_ImgSized((100, 100)))
+    exp = UiTarsExpert(
+        enabled=True, model_name="ui-tars", vision_factory=lambda: fake
+    )
+    assert exp.ground(q) is None
+
+
+def test_uitars_swallows_vision_error():
+    class _Boom:
+        def complete(self, image, prompt):
+            raise RuntimeError("endpoint down")
+
+    q = GroundingQuery(target="x", representation=_rep([]), image=_ImgSized((100, 100)))
+    exp = UiTarsExpert(
+        enabled=True, model_name="ui-tars", vision_factory=lambda: _Boom()
+    )
+    assert exp.ground(q) is None
+
+
+def test_default_experts_orders_uitars_before_vision_llm():
+    types = [type(e) for e in default_experts()]
+    assert UiTarsExpert in types and _VisionLLMExpert in types
+    assert types.index(UiTarsExpert) < types.index(_VisionLLMExpert)
