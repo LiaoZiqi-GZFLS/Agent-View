@@ -64,6 +64,21 @@ def test_get_ocr_engine_factory():
     assert isinstance(engine_paddle, PaddleOCREngine)
 
 
+def test_get_ocr_engine_is_cached():
+    # The engine must be memoized per backend so the heavy PaddleOCR model is
+    # built only once per process — re-creating it on every screenshot trips
+    # the code-sandbox timeout.
+    assert get_ocr_engine("paddleocr") is get_ocr_engine("paddleocr")
+    assert get_ocr_engine("easyocr") is get_ocr_engine("easyocr")
+    assert get_ocr_engine("paddleocr") is not get_ocr_engine("easyocr")
+
+
+def test_get_detector_is_cached():
+    from agent_controller.perception.detector import get_detector
+
+    assert get_detector("mock") is get_detector("mock")
+
+
 def test_parse_paddle_results_3x():
     # PaddleOCR 3.x: a list of dict-like result objects with parallel arrays.
     from agent_controller.perception.ocr import _parse_paddle_results
@@ -153,3 +168,95 @@ def test_unsupported_backend_raises():
     # The detector factory rejects unknown backends at construction time.
     with pytest.raises(ValueError):
         UIDetector(backend="not_a_backend")
+
+
+# --- active-window-crop OCR (pure helpers, no model) -----------------------
+
+class _FakeWindow:
+    def __init__(self, title, rect):
+        self.title = title
+        self.rect = rect
+
+
+class _RecordingOCR:
+    """OCR stub that records the size of the image it was handed and returns
+    one fixed region so callers can assert which image (full vs crop) ran and
+    whether bboxes were offset back to full-screen coordinates."""
+
+    def __init__(self):
+        self.seen_size = None
+
+    def recognize(self, image):
+        self.seen_size = image.size
+        return [OCRResult(text="x", bbox=(5, 5, 10, 10), confidence=0.9)]
+
+
+def test_crop_box_physical_scales_and_clamps():
+    from agent_controller.perception import _crop_box_physical
+
+    # scale 1.5: logical (100,50,200,100) -> physical (150,75,450,225)
+    assert _crop_box_physical((100, 50, 200, 100), 1.5, 1920, 1080) == (150, 75, 450, 225)
+    # clamps to the image bounds
+    assert _crop_box_physical((0, 0, 5000, 5000), 1.0, 800, 600) == (0, 0, 800, 600)
+
+
+def test_crop_box_physical_degenerate_returns_none():
+    from agent_controller.perception import _crop_box_physical
+
+    # non-positive size
+    assert _crop_box_physical((0, 0, 0, 100), 1.0, 800, 600) is None
+    assert _crop_box_physical((0, 0, 100, -1), 1.0, 800, 600) is None
+    # minimized window reporting -32000 lands fully off-screen -> clamps to empty
+    assert _crop_box_physical((-32000, -32000, 160, 28), 1.0, 800, 600) is None
+
+
+def test_ocr_regions_full_screen_when_feature_off(monkeypatch):
+    import agent_controller.perception as perception
+
+    monkeypatch.setattr(perception.settings, "perception_ocr_active_window_only", False)
+    ocr = _RecordingOCR()
+    image = Image.new("RGB", (640, 480), "white")
+    out = perception._ocr_regions(ocr, image, _FakeWindow("Calc", (10, 10, 100, 100)))
+
+    assert ocr.seen_size == (640, 480)  # whole image OCR'd
+    assert out[0].bbox == (5, 5, 10, 10)  # no offset applied
+
+
+def test_ocr_regions_full_screen_when_no_window(monkeypatch):
+    import agent_controller.perception as perception
+
+    monkeypatch.setattr(perception.settings, "perception_ocr_active_window_only", True)
+    ocr = _RecordingOCR()
+    image = Image.new("RGB", (640, 480), "white")
+
+    # window is None -> full screen
+    assert perception._ocr_regions(ocr, image, None)[0].bbox == (5, 5, 10, 10)
+    assert ocr.seen_size == (640, 480)
+    # window with empty title -> full screen
+    perception._ocr_regions(ocr, image, _FakeWindow("", (10, 10, 100, 100)))
+    assert ocr.seen_size == (640, 480)
+
+
+def test_ocr_regions_crops_and_offsets(monkeypatch):
+    import agent_controller.perception as perception
+    from agent_controller.action.scaling import CoordinateScaler
+
+    monkeypatch.setattr(perception.settings, "perception_ocr_active_window_only", True)
+    # Pin scale to 1.0 so the crop box equals the logical rect.
+    monkeypatch.setattr(CoordinateScaler, "detect", classmethod(lambda cls: CoordinateScaler(scale=1.0)))
+
+    ocr = _RecordingOCR()
+    image = Image.new("RGB", (640, 480), "white")
+    out = perception._ocr_regions(ocr, image, _FakeWindow("Calc", (100, 80, 200, 150)))
+
+    assert ocr.seen_size == (200, 150)  # OCR ran on the crop, not the full screen
+    # the (5,5) region inside the crop is offset back by the crop origin (100,80)
+    assert out[0].bbox == (105, 85, 10, 10)
+
+
+def test_resolve_device_cpu_forced(monkeypatch):
+    from agent_controller.perception.ocr import PaddleOCREngine
+    import agent_controller.config as config
+
+    monkeypatch.setattr(config.settings, "ocr_device", "cpu")
+    assert PaddleOCREngine()._resolve_device() == "cpu"
