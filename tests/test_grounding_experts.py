@@ -277,7 +277,6 @@ def test_vision_returns_none_without_image():
     assert exp.ground(q) is None
 
 
-# tests/test_grounding_experts.py  (append)
 def test_uitars_settings_defaults():
     from agent_controller.config import settings
     assert settings.grounding_uitars_enabled is False
