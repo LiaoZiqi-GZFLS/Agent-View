@@ -200,6 +200,13 @@ async def _run(task: str) -> None:
     await manager.start()
     try:
         agent = create_agent()
+        # Pay the perception cold start (PaddleOCR model build, >30s) here,
+        # outside the agent's code-sandbox timeout. Without this the first
+        # screenshot() tool call rebuilds the models inline and gets killed by
+        # CODE_EXEC_TIMEOUT, leaving the agent blind. Best-effort: never raises.
+        from agent_controller.perception import warmup_perception
+
+        warmup_perception()
         result = run_task(agent, task)
         print(result)
     finally:
