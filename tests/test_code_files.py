@@ -57,3 +57,42 @@ def test_list_files(tmp_path, monkeypatch):
     listing = cf.list_files(pattern="*.py")
     assert "x.py" in listing
     assert "y.txt" not in listing
+
+
+def test_copy_file(tmp_path):
+    (tmp_path / "a.txt").write_text("hello", encoding="utf-8")
+    cf = CodeFiles(working_dir=str(tmp_path))
+    out = cf.copy_path("a.txt", "b.txt")
+    assert (tmp_path / "b.txt").read_text(encoding="utf-8") == "hello"
+    assert "Copied" in out
+
+
+def test_move_file(tmp_path):
+    (tmp_path / "a.txt").write_text("x", encoding="utf-8")
+    cf = CodeFiles(working_dir=str(tmp_path))
+    cf.move_path("a.txt", "sub/c.txt")
+    assert (tmp_path / "sub" / "c.txt").exists()
+    assert not (tmp_path / "a.txt").exists()
+
+
+def test_info_reports_size(tmp_path):
+    (tmp_path / "a.txt").write_text("12345", encoding="utf-8")
+    cf = CodeFiles(working_dir=str(tmp_path))
+    out = cf.info("a.txt")
+    assert "5" in out and "file" in out.lower()
+
+
+def test_search_finds_by_glob(tmp_path):
+    (tmp_path / "x.py").write_text("", encoding="utf-8")
+    (tmp_path / "y.txt").write_text("", encoding="utf-8")
+    cf = CodeFiles(working_dir=str(tmp_path))
+    out = cf.search("*.py")
+    assert "x.py" in out and "y.txt" not in out
+
+
+def test_delete_file_non_recursive(tmp_path):
+    (tmp_path / "a.txt").write_text("x", encoding="utf-8")
+    cf = CodeFiles(working_dir=str(tmp_path))
+    out = cf.delete_path("a.txt", recursive=False)
+    assert not (tmp_path / "a.txt").exists()
+    assert "Deleted" in out

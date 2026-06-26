@@ -327,3 +327,83 @@ def test_enumerate_without_state_skips_stateful_controls(monkeypatch):
     elements = enumerate_window_controls(scale=1.0, with_state=False)
     assert all(e.type != "checkbox" for e in elements)
 
+
+def test_uia_perception_settings_defaults():
+    from agent_controller.config import settings
+    assert settings.perception_uia_full_tree is False
+    assert settings.perception_uia_scrollable is True
+    assert settings.perception_uia_max_items == 0
+
+
+from agent_controller.perception import uia_controls as uc
+
+
+def test_classify_full_tree_includes_hyperlink_and_menuitem():
+    assert uc._classify("HyperlinkControl", "登录", full_tree=True) == ("button", "登录")
+    assert uc._classify("MenuItemControl", "文件", full_tree=True) == ("button", "文件")
+    assert uc._classify("TabItemControl", "常规", full_tree=True) == ("button", "常规")
+
+
+def test_classify_items_marked_as_listitem_type():
+    assert uc._classify("ListItemControl", "行1", full_tree=True) == ("listitem", "行1")
+    assert uc._classify("TreeItemControl", "节点", full_tree=True) == ("listitem", "节点")
+
+
+def test_classify_full_tree_off_keeps_lean_behavior():
+    assert uc._classify("HyperlinkControl", "x", full_tree=False) is None
+
+
+class _FakeScrollPattern:
+    HorizontallyScrollable = False
+    VerticallyScrollable = True
+    HorizontalScrollPercent = -1
+    VerticalScrollPercent = 62.0
+
+
+class _FakeScrollNode:
+    ControlTypeName = "PaneControl"
+    Name = "内容区"
+
+    def GetScrollPattern(self):
+        return _FakeScrollPattern()
+
+
+def test_is_scrollable_detects_vertical():
+    node = _FakeScrollNode()
+    assert uc._is_scrollable(node) is True
+
+
+def test_is_scrollable_false_when_no_pattern():
+    class N:
+        def GetScrollPattern(self):
+            return None
+    assert uc._is_scrollable(N()) is False
+
+
+def test_enumerate_full_tree_caps_items(monkeypatch):
+    class _N:
+        def __init__(self, ct, name):
+            self.ControlTypeName = ct
+            self.Name = name
+            self.BoundingRectangle = type("R", (), {
+                "left": 0, "top": 0, "right": 10, "bottom": 10})()
+            self.NativeWindowHandle = 0
+        def GetChildren(self):
+            return []
+    nodes = [
+        _N("ButtonControl", "OK"),
+        _N("ListItemControl", "a"),
+        _N("ListItemControl", "b"),
+        _N("ListItemControl", "c"),
+    ]
+    monkeypatch.setattr(uc.sys, "platform", "win32")
+    monkeypatch.setattr(uc, "_iter_nodes", lambda root: [(n, 0) for n in nodes])
+    monkeypatch.setattr(uc, "_rect_to_bbox", lambda rect, scale: (0, 0, 10, 10))
+    out = uc._build_elements(
+        root=object(), scale=1.0, with_state=False,
+        full_tree=True, scrollable=False, max_items=1,
+    )
+    types = [e.type for e in out]
+    assert types.count("button") == 1
+    assert types.count("listitem") == 1
+

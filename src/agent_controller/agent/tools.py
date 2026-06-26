@@ -2,7 +2,12 @@ from datetime import datetime
 import json
 from smolagents import Tool
 
+from agent_controller.action import window, process
+from agent_controller.action import notification, registry
+from agent_controller.action import scrape
 from agent_controller.action.executor import ActionExecutor
+from agent_controller.action.shell_ps import run_powershell
+from agent_controller.agent.confirm import require_confirm
 from agent_controller.agent.verify import classify_change, describe_change
 from agent_controller.config import settings
 from agent_controller.memory.models import TrajectoryStep
@@ -35,6 +40,8 @@ _EXECUTOR = ActionExecutor(
     prefer_uia=settings.action_prefer_uia,
     per_monitor_dpi=settings.action_per_monitor_dpi,
 )
+
+_CODE_FILES = CodeFiles()
 
 
 def _capture_or_none():
@@ -841,3 +848,547 @@ class LongPressTool(Tool):
         ))
         msg += _note_recovery(outcome)
         return msg
+
+
+class MoveTool(Tool):
+    name = "move"
+    description = "将鼠标指针移动到目标元素或坐标，不点击。"
+    inputs = {
+        "target": {
+            "type": "string",
+            "description": "元素 ID、文本标签或 x,y 坐标",
+        }
+    }
+    output_type = "string"
+
+    def __init__(self):
+        super().__init__()
+        self.executor = _EXECUTOR
+
+    def forward(self, target: str) -> str:
+        try:
+            rep = get_screen_representation()
+            g = ground_target(rep, target, window=rep.window)
+            if g is None:
+                return f"Error: could not resolve target '{target}'"
+            cx, cy, _ = g
+            self.executor.move_to(cx, cy)
+            return f"Moved mouse to '{target}' at ({cx}, {cy})"
+        except Exception as exc:  # noqa: BLE001
+            return f"Error: {exc}"
+
+
+class ShortcutTool(Tool):
+    name = "shortcut"
+    description = "发送键盘快捷键，如 ctrl+c、ctrl+v、alt+f4 等。"
+    inputs = {
+        "keys": {
+            "type": "string",
+            "description": "快捷键组合，用 + 分隔，如 'ctrl+c'",
+        }
+    }
+    output_type = "string"
+
+    def __init__(self):
+        super().__init__()
+        self.executor = _EXECUTOR
+
+    def forward(self, keys: str) -> str:
+        try:
+            parts = [k.strip() for k in keys.split("+") if k.strip()]
+            if not parts:
+                return "Error: empty shortcut"
+            self.executor.hotkey(parts)
+            return f"Sent shortcut '{keys}'"
+        except Exception as exc:  # noqa: BLE001
+            return f"Error: {exc}"
+
+
+class WaitTool(Tool):
+    name = "wait"
+    description = "等待指定秒数（被动阻塞）。"
+    inputs = {
+        "seconds": {
+            "type": "number",
+            "description": "等待秒数",
+        }
+    }
+    output_type = "string"
+
+    def __init__(self):
+        super().__init__()
+        self.executor = _EXECUTOR
+
+    def forward(self, seconds: float) -> str:
+        try:
+            self.executor.wait(seconds)
+            return f"Waited {seconds}s"
+        except Exception as exc:  # noqa: BLE001
+            return f"Error: {exc}"
+
+
+class WaitForTool(Tool):
+    name = "wait_for"
+    description = "主动等待直到目标出现：按文本、元素 ID 或窗口标题轮询屏幕。"
+    inputs = {
+        "kind": {
+            "type": "string",
+            "description": "等待类型：text / element / window（focus 等同 element）",
+        },
+        "value": {
+            "type": "string",
+            "description": "要等待的目标值（文本片段、元素 ID 或窗口标题）",
+        },
+        "timeout": {
+            "type": "number",
+            "description": "最长等待秒数，默认 10",
+            "default": 10,
+            "nullable": True,
+        },
+        "interval": {
+            "type": "number",
+            "description": "轮询间隔秒数，默认 0.5",
+            "default": 0.5,
+            "nullable": True,
+        },
+    }
+    output_type = "string"
+
+    def __init__(self):
+        super().__init__()
+        self.executor = _EXECUTOR
+
+    def forward(self, kind: str, value: str, timeout: float = 10, interval: float = 0.5) -> str:
+        try:
+            kind = kind.lower()
+            if kind == "focus":
+                kind = "element"
+            timeout = float(timeout)
+            # 防止 interval<=0 时 elapsed 不前进而死循环挂起。
+            interval = max(float(interval), 0.01)
+            elapsed = 0.0
+            while True:
+                try:
+                    rep = get_screen_representation()
+                except Exception:  # noqa: BLE001
+                    rep = None
+                if rep is not None:
+                    if kind == "text":
+                        markup = rep.to_markup() or ""
+                        if value in markup:
+                            return f"found: '{value}' (text) after {elapsed:.1f}s"
+                    elif kind == "element":
+                        if ground_target(rep, value, window=rep.window) is not None:
+                            return f"found: '{value}' (element) after {elapsed:.1f}s"
+                    elif kind == "window":
+                        window = getattr(rep, "window", None)
+                        title = getattr(window, "title", "")
+                        if value in title:
+                            return f"found: '{value}' (window) after {elapsed:.1f}s"
+                if elapsed >= timeout:
+                    return f"timeout: {value} not found in {timeout}s"
+                self.executor.wait(interval)
+                elapsed += interval
+        except Exception as exc:  # noqa: BLE001
+            return f"Error: {exc}"
+
+
+class MultiSelectTool(Tool):
+    name = "multi_select"
+    description = "批量点击多个目标元素。press_ctrl=True 时在每次点击前发送一次 Ctrl 作为多选触发的近似（executor 暂无按住语义，跨点击保持需后续扩展）。"
+    inputs = {
+        "targets": {
+            "type": "array",
+            "description": "目标列表：元素 ID、文本标签或 x,y 坐标数组",
+        },
+        "press_ctrl": {
+            "type": "boolean",
+            "description": "是否按住 Ctrl 进行多选",
+            "default": False,
+            "nullable": True,
+        },
+    }
+    output_type = "string"
+
+    def __init__(self):
+        super().__init__()
+        self.executor = _EXECUTOR
+
+    def forward(self, targets: list, press_ctrl: bool = False) -> str:
+        try:
+            done = 0
+            failed = []
+            for target in targets:
+                try:
+                    rep = get_screen_representation()
+                    g = ground_target(rep, target, window=rep.window)
+                    if g is None:
+                        failed.append(target)
+                        continue
+                    cx, cy, element = g
+                    if press_ctrl:
+                        self.executor.hotkey(["ctrl"])
+                    self.executor.click(cx, cy, ui_element=element)
+                    done += 1
+                except Exception:  # noqa: BLE001 - 单项失败不拖垮整批
+                    failed.append(target)
+            msg = f"Selected {done} target(s)"
+            if failed:
+                msg += f"; could not resolve: {failed}"
+            return msg
+        except Exception as exc:  # noqa: BLE001
+            return f"Error: {exc}"
+
+
+class MultiEditTool(Tool):
+    name = "multi_edit"
+    description = "批量编辑多个输入框。每个条目为 [target, text] 对，先点击聚焦再输入文本。"
+    inputs = {
+        "edits": {
+            "type": "array",
+            "description": "编辑列表，每项为 [target, text] 数组",
+        },
+    }
+    output_type = "string"
+
+    def __init__(self):
+        super().__init__()
+        self.executor = _EXECUTOR
+
+    def forward(self, edits: list) -> str:
+        try:
+            done = 0
+            failed = []
+            for item in edits:
+                if not isinstance(item, (list, tuple)) or len(item) < 2:
+                    failed.append(str(item))
+                    continue
+                target = item[0]
+                text = "" if item[1] is None else str(item[1])
+                try:
+                    rep = get_screen_representation()
+                    g = ground_target(rep, target, window=rep.window)
+                    if g is None:
+                        failed.append(target)
+                        continue
+                    cx, cy, element = g
+                    self.executor.click(cx, cy, ui_element=element)
+                    self.executor.type_text(text, ui_element=element)
+                    done += 1
+                except Exception:  # noqa: BLE001 - 单项失败不拖垮整批
+                    failed.append(target)
+            msg = f"Edited {done} field(s)"
+            if failed:
+                msg += f"; could not resolve: {failed}"
+            return msg
+        except Exception as exc:  # noqa: BLE001
+            return f"Error: {exc}"
+
+
+class AppTool(Tool):
+    name = "app"
+    description = (
+        "窗口与应用管理：启动应用、切换窗口、调整窗口大小、列出当前可见窗口。"
+    )
+    inputs = {
+        "mode": {
+            "type": "string",
+            "description": "模式：launch / switch / resize / list",
+        },
+        "name": {
+            "type": "string",
+            "description": "应用名称或窗口标题（launch/switch/resize 用）",
+            "default": "",
+            "nullable": True,
+        },
+        "x": {
+            "type": "integer",
+            "description": "resize 时窗口左上角 x",
+            "default": 0,
+            "nullable": True,
+        },
+        "y": {
+            "type": "integer",
+            "description": "resize 时窗口左上角 y",
+            "default": 0,
+            "nullable": True,
+        },
+        "width": {
+            "type": "integer",
+            "description": "resize 时窗口宽度",
+            "default": 800,
+            "nullable": True,
+        },
+        "height": {
+            "type": "integer",
+            "description": "resize 时窗口高度",
+            "default": 600,
+            "nullable": True,
+        },
+    }
+    output_type = "string"
+
+    def __init__(self):
+        super().__init__()
+        self.executor = _EXECUTOR
+
+    def forward(
+        self,
+        mode: str,
+        name: str = "",
+        x: int = 0,
+        y: int = 0,
+        width: int = 800,
+        height: int = 600,
+    ) -> str:
+        try:
+            if mode == "launch":
+                self.executor.launch_app(name)
+                _record_step(TrajectoryStep(tool="app", app_name=name))
+                return f"Launched application '{name}'"
+            if mode == "switch":
+                if not name:
+                    return "Error: name is required for switch mode"
+                ok = window.focus_window(name)
+                _record_step(TrajectoryStep(tool="app", app_name=name))
+                return f"Switched to window '{name}'" if ok else f"Window '{name}' not found"
+            if mode == "resize":
+                ok = window.resize_window(name, x, y, width, height)
+                _record_step(TrajectoryStep(tool="app", app_name=name))
+                return f"Resized window '{name or '(foreground)'}' to ({x},{y},{width},{height})" if ok else f"Window '{name or '(foreground)'}' not found"
+            if mode == "list":
+                wins = window.list_windows()
+                lines = [f"Visible windows ({len(wins)}):"]
+                for hwnd, title in wins[:50]:
+                    lines.append(f"  [{hwnd}] {title}")
+                return "\n".join(lines)
+            return f"Error: unknown mode '{mode}'"
+        except Exception as exc:  # noqa: BLE001
+            return f"Error: {exc}"
+
+
+class ProcessTool(Tool):
+    name = "process"
+    description = (
+        "进程管理：列出系统进程（CPU/内存占用）或终止指定进程。"
+        "kill 模式受危险工具确认门控保护。"
+    )
+    inputs = {
+        "mode": {
+            "type": "string",
+            "description": "模式：list / kill",
+        },
+        "pid": {
+            "type": "integer",
+            "description": "kill 时指定进程 PID",
+            "default": None,
+            "nullable": True,
+        },
+        "name": {
+            "type": "string",
+            "description": "kill 时指定进程名称（与 pid 二选一）",
+            "default": "",
+            "nullable": True,
+        },
+    }
+    output_type = "string"
+
+    def forward(
+        self,
+        mode: str,
+        pid: int = None,
+        name: str = "",
+    ) -> str:
+        try:
+            if mode == "list":
+                procs = process.list_processes()
+                lines = [f"Top processes (sorted by memory, showing up to 30):"]
+                for p in procs[:30]:
+                    lines.append(
+                        f"  [{p.get('pid')}] {p.get('name')}  CPU={p.get('cpu_percent')}  MEM={p.get('memory_percent')}"
+                    )
+                return "\n".join(lines)
+            if mode == "kill":
+                desc = f"终止进程 pid={pid}" if pid is not None else f"终止进程 name={name}"
+                if not require_confirm(desc):
+                    return "Operation cancelled by user"
+                ok = process.kill_process(pid=pid, name=name or None)
+                _record_step(TrajectoryStep(tool="process", target=str(pid) if pid is not None else None, app_name=name))
+                return f"Killed process pid={pid} name={name}" if ok else f"Failed to kill process pid={pid} name={name}"
+            return f"Error: unknown mode '{mode}'"
+        except Exception as exc:  # noqa: BLE001
+            return f"Error: {exc}"
+
+
+class ClipboardTool(Tool):
+    name = "clipboard"
+    description = "剪贴板。mode='get' 读取当前剪贴板文本；'set' 写入文本（text）。"
+    inputs = {
+        "mode": {"type": "string", "description": "get / set"},
+        "text": {"type": "string", "description": "set 模式要写入的文本", "nullable": True},
+    }
+    output_type = "string"
+
+    def __init__(self):
+        super().__init__()
+        self.executor = _EXECUTOR
+
+    def forward(self, mode: str, text: str = "") -> str:
+        try:
+            mode = (mode or "").strip().lower()
+            if mode == "get":
+                return f"Clipboard: {self.executor.get_clipboard() or ''}"
+            if mode == "set":
+                self.executor.set_clipboard(text)
+                return "Clipboard set"
+            return f"Error: unknown mode '{mode}'"
+        except Exception as e:  # noqa: BLE001
+            return f"Error: {e}"
+
+
+class NotificationTool(Tool):
+    name = "notification"
+    description = "弹出系统通知气泡（Windows）。失败时降级为提示，不影响任务。"
+    inputs = {
+        "title": {"type": "string", "description": "通知标题"},
+        "message": {"type": "string", "description": "通知正文"},
+    }
+    output_type = "string"
+
+    def forward(self, title: str, message: str) -> str:
+        try:
+            ok = notification.notify(title, message)
+            return "Notification shown" if ok else "Notification unavailable (non-Windows or failed)"
+        except Exception as e:  # noqa: BLE001
+            return f"Error: {e}"
+
+
+class RegistryTool(Tool):
+    name = "registry"
+    description = (
+        "Windows 注册表。mode='get'/'list' 读取（path 用 PS 格式如 'HKCU:\\Software\\X'）；"
+        "'set'（name,value,type）/'delete'（name）写删——危险操作，需确认。"
+    )
+    inputs = {
+        "mode": {"type": "string", "description": "get / set / delete / list"},
+        "path": {"type": "string", "description": "PS 注册表路径，如 HKCU:\\Software\\X"},
+        "name": {"type": "string", "description": "值名", "nullable": True},
+        "value": {"type": "string", "description": "set 的值", "nullable": True},
+        "type": {"type": "string", "description": "值类型（默认 String）", "nullable": True},
+    }
+    output_type = "string"
+
+    def forward(self, mode: str, path: str, name: str = "", value: str = "",
+                type: str = "String") -> str:
+        try:
+            mode = (mode or "").strip().lower()
+            if mode == "get":
+                return registry.reg_get(path, name)
+            if mode == "list":
+                return registry.reg_list(path)
+            if mode == "set":
+                if not require_confirm(f"写注册表 {path}\\{name} = {value}"):
+                    return "Operation cancelled by user"
+                ok = registry.reg_set(path, name, value, type)
+                return "Registry value set" if ok else "Error: registry set failed"
+            if mode == "delete":
+                if not require_confirm(f"删除注册表值 {path}\\{name}"):
+                    return "Operation cancelled by user"
+                ok = registry.reg_delete(path, name)
+                return "Registry value deleted" if ok else "Error: registry delete failed"
+            return f"Error: unknown mode '{mode}'"
+        except Exception as e:  # noqa: BLE001
+            return f"Error: {e}"
+
+
+class FileSystemTool(Tool):
+    name = "filesystem"
+    description = (
+        "文件系统（限工作目录内）。mode: read/write/copy/move/delete/list/search/info。"
+        "递归 delete 是危险操作，需确认。"
+    )
+    inputs = {
+        "mode": {"type": "string", "description": "read/write/copy/move/delete/list/search/info"},
+        "path": {"type": "string", "description": "目标路径（相对工作目录）"},
+        "dst": {"type": "string", "description": "copy/move 的目标路径", "nullable": True},
+        "content": {"type": "string", "description": "write 的内容", "nullable": True},
+        "pattern": {"type": "string", "description": "list/search 的 glob", "nullable": True},
+        "recursive": {"type": "boolean", "description": "delete 是否递归", "nullable": True},
+    }
+    output_type = "string"
+
+    def forward(self, mode: str, path: str, dst: str = "", content: str = "",
+                pattern: str = "*", recursive: bool = False) -> str:
+        try:
+            mode = (mode or "").strip().lower()
+            cf = _CODE_FILES
+            if mode == "read":
+                return cf.read_file(path)
+            if mode == "write":
+                return cf.write_file(path, content)
+            if mode == "copy":
+                return cf.copy_path(path, dst)
+            if mode == "move":
+                return cf.move_path(path, dst)
+            if mode == "list":
+                return cf.list_files(path, pattern)
+            if mode == "search":
+                return cf.search(pattern, path)
+            if mode == "info":
+                return cf.info(path)
+            if mode == "delete":
+                if recursive and not require_confirm(f"递归删除 '{path}'"):
+                    return "Operation cancelled by user"
+                return cf.delete_path(path, recursive=recursive)
+            return f"Error: unknown mode '{mode}'"
+        except Exception as e:  # noqa: BLE001
+            return f"Error: {e}"
+
+
+class ScrapeTool(Tool):
+    name = "scrape"
+    description = (
+        "抓取网页文本（轻量 HTTP GET）。私网/loopback/凭据/非 HTTP URL 被阻断，"
+        "重定向逐跳复检。query 聚焦提取。"
+        "use_dom=true 不在本工具实现——需要实时 DOM 请改用 skill(name='playwright')。"
+    )
+    inputs = {
+        "url": {"type": "string", "description": "要抓取的 http(s) URL"},
+        "query": {"type": "string", "description": "聚焦关键词（可选）", "nullable": True},
+        "use_dom": {"type": "boolean", "description": "true 时返回改用 playwright 的提示（DOM 未在本工具实现）", "nullable": True},
+    }
+    output_type = "string"
+
+    def forward(self, url: str, query: str = "", use_dom: bool = False) -> str:
+        try:
+            if use_dom:
+                return (
+                    "DOM 模式请改用 skill(name='playwright', ...) 取当前标签内容；"
+                    "本工具的 HTTP 模式已可用：use_dom=false。"
+                )
+            return scrape.fetch(url, query)
+        except Exception as e:  # noqa: BLE001
+            return f"Error: {e}"
+
+
+class PowerShellTool(Tool):
+    name = "powershell"
+    description = (
+        "执行任意 PowerShell 命令（全开放，高权能）。每次执行前需确认。"
+        "与沙箱 shell 工具并存，用于沙箱外的系统操作。"
+    )
+    inputs = {
+        "command": {"type": "string", "description": "要执行的 PowerShell 命令"}
+    }
+    output_type = "string"
+
+    def forward(self, command: str) -> str:
+        try:
+            if not require_confirm(f"执行 PowerShell: {command}"):
+                return "Operation cancelled by user"
+            rc, out, err = run_powershell(command)
+            if rc == 0:
+                return out.strip() or "(no output)"
+            return f"Error (rc={rc}): {err.strip() or out.strip()}"
+        except Exception as e:  # noqa: BLE001
+            return f"Error: {e}"

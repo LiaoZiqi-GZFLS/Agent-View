@@ -15,29 +15,44 @@ from typing import Optional
 from smolagents import CodeAgent, LiteLLMModel
 
 from agent_controller.agent.tools import (
+    AppTool,
+    ClipboardTool,
     CheckpointTool,
     ClickTool,
     CodeTool,
     CompactTool,
     ContextTool,
     DragTool,
+    FileSystemTool,
     GroundTool,
     InitTool,
     LaunchAppTool,
     LongPressTool,
     LookTool,
+    MoveTool,
+    MultiEditTool,
+    MultiSelectTool,
+    NotificationTool,
+    PowerShellTool,
     PressTool,
+    ProcessTool,
     RecallTool,
+    RegistryTool,
     RestoreTool,
     RunTestsTool,
     ReadFileTool,
+    ScrapeTool,
     ScrollTool,
     ShellTool,
+    ShortcutTool,
     SkillTool,
     ScreenshotTool,
     TypeTool,
+    WaitForTool,
+    WaitTool,
     WriteFileTool,
 )
+from agent_controller.agent.confirm import default_confirmer, set_confirmer
 from agent_controller.config import settings
 from agent_controller.memory.runner import run_task
 from agent_controller.mcp.manager import McpManager
@@ -161,6 +176,21 @@ def create_agent() -> CodeAgent:
         CompactTool(),
         ContextTool(),
     ]
+    if settings.input_tools_enabled:
+        tools += [
+            MoveTool(), ShortcutTool(), WaitTool(),
+            WaitForTool(), MultiSelectTool(), MultiEditTool(),
+        ]
+    if settings.window_tools_enabled:
+        tools += [AppTool(), ProcessTool()]
+    if settings.system_tools_enabled:
+        tools += [ClipboardTool(), NotificationTool(), RegistryTool()]
+    if settings.filesystem_tool_enabled:
+        tools += [FileSystemTool()]
+    if settings.scrape_tool_enabled:
+        tools += [ScrapeTool()]
+    if settings.powershell_tool_enabled:
+        tools += [PowerShellTool()]
     return CodeAgent(tools=tools, model=model, instructions=INSTRUCTIONS)
 
 
@@ -230,6 +260,9 @@ def main() -> int:
         raw_args = ["run"] + raw_args
 
     args = parser.parse_args(raw_args)
+
+    # 危险工具门控：交互式确认（非 TTY 自动拒绝）。
+    set_confirmer(default_confirmer)
 
     if args.command == "run":
         task = " ".join(args.task)

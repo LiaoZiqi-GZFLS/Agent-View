@@ -105,6 +105,16 @@ python -m agent_controller.cli "打开计算器，计算 1 + 1"
 | `MCP_PLAYWRIGHT_ENABLED` | `true` | 内置 Playwright MCP server |
 | `MCP_UIA_ENABLED` | `true` | 内置 UIA MCP server（仅 Windows） |
 | `MCP_HOST_ENABLED` | `false` | 对外暴露 Agent-Controller 为 MCP host |
+| `PERCEPTION_UIA_FULL_TREE` | `false` | 注入完整 UIA 可交互树（纯 UIA 快速感知开关） |
+| `PERCEPTION_UIA_SCROLLABLE` | `true` | 注入可滚动区域 + 当前滚动位置 |
+| `PERCEPTION_UIA_MAX_ITEMS` | `0` | list/tree items 注入上限（0=不注入） |
+| `INPUT_TOOLS_ENABLED` | `true` | Move/Shortcut/Wait/WaitFor/Multi* 输入工具组 |
+| `WINDOW_TOOLS_ENABLED` | `true` | App（启动/切换/缩放/列窗）+ Process（列举/终止）工具组 |
+| `SYSTEM_TOOLS_ENABLED` | `true` | Clipboard/Notification/Registry 工具组 |
+| `FILESYSTEM_TOOL_ENABLED` | `true` | FileSystem 扩展（copy/move/delete/search/info） |
+| `SCRAPE_TOOL_ENABLED` | `true` | Scrape 网页抓取（私网阻断） |
+| `POWERSHELL_TOOL_ENABLED` | `false` | 全开放 PowerShell（默认关；开启后逐次确认） |
+| `DANGEROUS_TOOLS_CONFIRM` | `true` | 危险工具逐次确认；`false`=信任环境全放行 |
 
 ## 测试
 

@@ -33,6 +33,11 @@ class Settings(BaseSettings):
     # markup. Windows-only, best-effort; off => the 3-control path above, no state.
     perception_uia_state: bool = True
 
+    # Windows-MCP 感知增强：完整 UIA 树 + 可滚动区域。
+    perception_uia_full_tree: bool = False   # 注入完整可交互树（默认仅精简补漏）
+    perception_uia_scrollable: bool = True   # 注入可滚动容器 + 滚动位置
+    perception_uia_max_items: int = 0        # list/tree items 注入上限（0=不注入 items）
+
     # OCR
     ocr_backend: Literal["paddleocr", "easyocr"] = "paddleocr"
 
@@ -90,6 +95,20 @@ class Settings(BaseSettings):
     experience_skill_extract_threshold: int = 3      # EXPERIENCE_SKILL_EXTRACT_THRESHOLD
     experience_store_path: str = "memory/experience_skills.json"  # EXPERIENCE_STORE_PATH
     anti_patterns_path: str = "memory/anti_patterns.json"         # ANTI_PATTERNS_PATH
+
+    # Windows-MCP 工具集成：危险工具逐次确认门控（confirm_each）。
+    # true=默认每次确认；false=信任环境全放行。
+    dangerous_tools_confirm: bool = True
+
+    # Windows-MCP 工具组开关
+    input_tools_enabled: bool = True       # Move/Shortcut/Wait/WaitFor/Multi*
+    window_tools_enabled: bool = True      # App/Process 工具组
+    system_tools_enabled: bool = True      # Clipboard/Notification/Registry
+
+    # FileSystem 扩展工具
+    filesystem_tool_enabled: bool = True   # FileSystem 扩展工具
+    scrape_tool_enabled: bool = True       # Scrape 网页抓取
+    powershell_tool_enabled: bool = False  # 全开放 PowerShell（默认关，需显式开 + 确认）
 
     # Code execution and file operations
     code_sandbox_mode: Literal["restricted", "confirm_each", "unrestricted"] = "restricted"
