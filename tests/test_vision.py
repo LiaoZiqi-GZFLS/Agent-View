@@ -162,3 +162,17 @@ def test_parse_region_accepts_valid():
     assert _parse_region("10,20,30,40") == (10, 20, 30, 40)
     assert _parse_region("bad") is None
     assert _parse_region("1,2,3") is None
+
+
+def test_complete_is_public_and_delegates():
+    img = Image.new("RGB", (10, 10), color="white")
+    vm = VisionModel(model="openai/gpt-4o", api_key="k")
+    with patch("agent_controller.agent.vision.litellm.completion") as mock_c:
+        mock_c.return_value = _fake_completion_returning("hello there")
+        out = vm.complete(img, "describe this")
+    assert out == "hello there"
+    # The public method must still attach the image as a data URI.
+    _, kwargs = mock_c.call_args
+    content = kwargs["messages"][0]["content"]
+    image_parts = [p for p in content if p.get("type") == "image_url"]
+    assert image_parts and image_parts[0]["image_url"]["url"].startswith("data:image/png;base64,")

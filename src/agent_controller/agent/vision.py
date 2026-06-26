@@ -57,7 +57,13 @@ class VisionModel:
         self.api_key = api_key or None
         self.base_url = base_url or None
 
-    def _complete(self, image: Image.Image, prompt: str) -> str:
+    def complete(self, image: Image.Image, prompt: str) -> str:
+        """Send ``image`` + ``prompt`` to the multimodal model, return its text.
+
+        Public so other callers (e.g. the UI-TARS grounding expert) can reuse the
+        image-encode + litellm transport with their own prompt, without going
+        through ``describe`` / ``locate``.
+        """
         messages = [
             {
                 "role": "user",
@@ -77,6 +83,10 @@ class VisionModel:
         message = getattr(choice, "message", None) if choice else None
         content = getattr(message, "content", None) if message else None
         return (content or "").strip()
+
+    def _complete(self, image: Image.Image, prompt: str) -> str:
+        """Back-compat alias for the now-public ``complete``."""
+        return self.complete(image, prompt)
 
     def describe(self, image: Image.Image, question: str) -> str:
         """Return the model's free-text answer about the image."""
