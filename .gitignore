@@ -41,6 +41,7 @@ Thumbs.db
 # Local manual-test scratch output
 _agent_run.log
 _perception_test.txt
+test_conclusions.md
 
 # Subagent worktrees
 .claude/worktrees/
