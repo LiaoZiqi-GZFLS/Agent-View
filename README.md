@@ -57,6 +57,21 @@ python -m agent_controller.cli "打开计算器，计算 1 + 1"
 - **截图**：mss + Pillow
 - **OCR**：PaddleOCR（默认，中文优，PaddleOCR 3.x API）/ EasyOCR（可选，通过 `OCR_BACKEND` 切换）
 - **多模态兜底**：通过 `VISION_MODEL` 配置的 `look` 工具，markup 不够用时由 LLM 主动调用，可描述图像或定位元素坐标
+
+**本地视觉增强（可选）：**
+
+- **Kimi-VL 作为 `look` 后端** —— 无需改代码。把 `VISION_MODEL` / `VISION_BASE_URL` /
+  `VISION_API_KEY` 指向本地 Kimi-VL 的 OpenAI 兼容端点（vLLM/SGLang），`look` 工具
+  与通用视觉 grounding 即自动改用 Kimi-VL：
+  ```
+  VISION_MODEL=openai/<kimi-vl-model>
+  VISION_BASE_URL=http://localhost:8000/v1
+  ```
+- **UI-TARS-1.5 作为 grounding 专家** —— `GROUNDING_UITARS_ENABLED=true` 并配置
+  `GROUNDING_UITARS_MODEL` / `GROUNDING_UITARS_BASE_URL` 后，"自然语言目标 → 坐标"
+  的视觉 grounding 在升级相位优先走 UI-TARS（置信度高于通用 VisionLLM）。坐标空间默认
+  `[0,1000]` 归一化，可用 `GROUNDING_UITARS_COORD_SPACE` 切换。默认关闭。
+
 - **元素检测**：OpenCV 启发式（默认，零模型依赖）/ OmniParser（可选，需本地模型）/ mock；通过 `DETECTOR_BACKEND` 切换
 - **执行**：pyautogui + pyperclip（点击前按显示器 DPI 做物理→逻辑坐标换算）
 
