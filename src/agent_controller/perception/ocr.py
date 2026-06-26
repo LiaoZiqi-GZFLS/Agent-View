@@ -108,14 +108,82 @@ class PaddleOCREngine(BaseOCREngine):
     def __init__(self):
         self._ocr = None
 
+    def _resolve_device(self) -> str:
+        """Resolve the OCR device from settings, degrading to CPU when no GPU.
+
+        ``cpu`` forces CPU. ``auto``/``gpu`` use the GPU only when a CUDA-enabled
+        paddle build with a visible device is present; otherwise they fall back
+        to CPU (a forced ``gpu`` logs a warning on fallback). Best-effort — any
+        probe failure is treated as "no GPU".
+        """
+        from agent_controller.config import settings
+
+        pref = getattr(settings, "ocr_device", "auto")
+        if pref == "cpu":
+            return "cpu"
+        has_cuda = False
+        try:
+            import paddle
+
+            if paddle.is_compiled_with_cuda():
+                try:
+                    has_cuda = paddle.device.cuda.device_count() > 0
+                except Exception:  # noqa: BLE001 - count probe is best-effort
+                    has_cuda = True
+        except Exception:  # noqa: BLE001 - paddle import/probe failure => CPU
+            has_cuda = False
+        if not has_cuda and pref == "gpu":
+            import logging
+
+            logging.getLogger(__name__).warning(
+                "ocr_device=gpu requested but no CUDA paddle/GPU available; using CPU"
+            )
+        return "gpu" if has_cuda else "cpu"
+
     def _lazy_init(self):
         if self._ocr is None:
             import os
+            import sys
+            import types
             # Disable PaddlePaddle's new PIR executor and MKL-DNN to avoid
             # compatibility issues on Windows and reduce startup warnings.
             os.environ["FLAGS_enable_pir_api"] = "0"
             os.environ["FLAGS_use_mkldnn"] = "0"
+
+            device = self._resolve_device()
+            if device == "gpu":
+                # Only ~free VRAM may be available (the vision servers hold the
+                # rest), and paddle's default allocator pre-reserves a large
+                # fraction up front, which would OOM. Force incremental
+                # auto-growth so OCR takes only what it needs and can coexist.
+                os.environ["FLAGS_allocator_strategy"] = "auto_growth"
+                os.environ.setdefault("FLAGS_fraction_of_gpu_memory_to_use", "0")
+
+            # PaddleX imports ``modelscope`` unconditionally at module load, and
+            # modelscope imports ``torch``. On Windows, torch's bundled cuDNN 9.x
+            # (cu118) collides *by DLL base name* with paddle-gpu's cuDNN 9.x
+            # (cu126) once paddle adds its nvidia libs to the DLL search path —
+            # the loader resolves torch's ``cudnn_cnn64_9.dll`` siblings against
+            # paddle's incompatible set and raises ``OSError [WinError 127]``,
+            # killing OCR before it starts. We never use modelscope (models are
+            # cached locally / fetched via HuggingFace), so insert a lightweight
+            # stub *before* importing paddleocr to keep torch out of this process.
+            # Best-effort and only when neither is loaded yet: if torch is
+            # already imported (e.g. an omniparser detector ran first) the stub
+            # can't help and we leave both untouched.
+            if "modelscope" not in sys.modules and "torch" not in sys.modules:
+                stub = types.ModuleType("modelscope")
+                stub.__path__ = []  # mark as a package so submodule imports miss cleanly
+                sys.modules["modelscope"] = stub
+
             from paddleocr import PaddleOCR
+
+            common = dict(
+                lang="ch",
+                use_doc_orientation_classify=False,
+                use_doc_unwarping=False,
+                use_textline_orientation=False,
+            )
             try:
                 # PaddleOCR 3.x: angle classification is now
                 # ``use_textline_orientation``; the doc-scan preprocessing steps
@@ -124,16 +192,21 @@ class PaddleOCREngine(BaseOCREngine):
                 # required on Windows — the 3.x PaddleX/PIR executor otherwise
                 # hits an unimplemented onednn attribute conversion (the legacy
                 # ``FLAGS_use_mkldnn`` env flag is ignored by this path).
-                self._ocr = PaddleOCR(
-                    lang="ch",
-                    use_doc_orientation_classify=False,
-                    use_doc_unwarping=False,
-                    use_textline_orientation=False,
-                    enable_mkldnn=False,
-                )
-            except TypeError:
-                # PaddleOCR 2.x signature.
-                self._ocr = PaddleOCR(use_angle_cls=True, lang="ch")
+                self._ocr = PaddleOCR(device=device, enable_mkldnn=False, **common)
+            except Exception as exc:  # noqa: BLE001
+                # GPU construction can fail (no wheel CUDA, OOM); retry on CPU so
+                # OCR still works. Also covers the PaddleOCR 2.x signature.
+                if device == "gpu":
+                    import logging
+
+                    logging.getLogger(__name__).warning(
+                        "PaddleOCR GPU init failed (%s); falling back to CPU", exc
+                    )
+                try:
+                    self._ocr = PaddleOCR(device="cpu", enable_mkldnn=False, **common)
+                except TypeError:
+                    # PaddleOCR 2.x signature.
+                    self._ocr = PaddleOCR(use_angle_cls=True, lang="ch")
 
     def recognize(self, image: Image.Image) -> List[OCRResult]:
         self._lazy_init()
@@ -149,13 +222,24 @@ class PaddleOCREngine(BaseOCREngine):
         return _parse_paddle_results(raw_results)
 
 
-def get_ocr_engine(backend: str | None = None) -> BaseOCREngine:
-    """Return an OCR engine instance based on the given backend or settings.
+_ENGINE_CACHE: dict[str, BaseOCREngine] = {}
 
-    Defaults to PaddleOCR; EasyOCR is the explicit opt-in.
+
+def get_ocr_engine(backend: str | None = None) -> BaseOCREngine:
+    """Return a cached OCR engine instance based on the backend or settings.
+
+    Defaults to PaddleOCR; EasyOCR is the explicit opt-in. The engine is
+    memoized per backend at module level so the heavy model is built only once
+    per process — re-creating a ``PaddleOCREngine`` on every screenshot would
+    rebuild the PP-OCRv6 models each call (a >30s cold start that trips the code
+    sandbox timeout). Call :func:`warmup_perception` once at startup to pay that
+    cold start outside the agent loop.
     """
     from agent_controller.config import settings
     backend = backend or settings.ocr_backend
-    if backend == "easyocr":
-        return EasyOCREngine()
-    return PaddleOCREngine()
+    cached = _ENGINE_CACHE.get(backend)
+    if cached is not None:
+        return cached
+    engine: BaseOCREngine = EasyOCREngine() if backend == "easyocr" else PaddleOCREngine()
+    _ENGINE_CACHE[backend] = engine
+    return engine

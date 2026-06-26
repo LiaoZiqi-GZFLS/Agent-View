@@ -4,6 +4,8 @@ Combines screenshot capture, UI element detection, and OCR into a single
 deduplicated text representation the LLM can read.
 """
 
+import logging
+
 from agent_controller.action.retry import with_retry
 from agent_controller.config import settings
 from agent_controller.perception.detector import (
@@ -25,6 +27,8 @@ from agent_controller.perception.screenshot import ScreenshotCapture
 from agent_controller.perception.window import WindowInfo, get_active_window
 from agent_controller.representation.formatter import ScreenRepresentation
 
+logger = logging.getLogger(__name__)
+
 __all__ = [
     "OCRResult",
     "BaseOCREngine",
@@ -41,6 +45,7 @@ __all__ = [
     "get_active_window",
     "get_screen_representation",
     "perceive_screen",
+    "warmup_perception",
 ]
 
 
@@ -48,6 +53,70 @@ __all__ = [
 def _capture_screen():
     """Capture the screen, retrying transient grab failures."""
     return ScreenshotCapture().capture()
+
+
+def _crop_box_physical(rect, scale, img_w, img_h):
+    """Convert a logical window rect to a clamped physical-pixel crop box.
+
+    ``rect`` is ``(left, top, width, height)`` in the logical coordinate space
+    pygetwindow reports (this process is DPI-unaware); the screenshot is in
+    physical pixels, so multiply by ``scale`` (the same ratio uia_controls uses).
+    Returns ``(left, top, right, bottom)`` clamped to the image, or ``None`` for a
+    degenerate/off-screen rect (e.g. a minimized window reporting ``-32000``),
+    which signals the caller to fall back to full-screen OCR.
+    """
+    left, top, w, h = rect
+    if w <= 0 or h <= 0:
+        return None
+    pl = int(left * scale)
+    pt = int(top * scale)
+    pr = int((left + w) * scale)
+    pb = int((top + h) * scale)
+    pl = max(0, min(pl, img_w))
+    pt = max(0, min(pt, img_h))
+    pr = max(0, min(pr, img_w))
+    pb = max(0, min(pb, img_h))
+    if pr - pl < 1 or pb - pt < 1:
+        return None
+    return (pl, pt, pr, pb)
+
+
+def _ocr_regions(ocr, image, window):
+    """Run OCR, cropping to the active window when configured and usable.
+
+    Crops the physical screenshot to the foreground window, OCRs only that
+    region, then offsets every result bbox back into full-screen physical
+    coordinates so downstream reference resolution and clicking are unchanged.
+    Falls back to full-screen OCR when the feature is off, there is no usable
+    foreground window (no title / minimized / off-screen), or the crop degenerates.
+    """
+    if (
+        not settings.perception_ocr_active_window_only
+        or window is None
+        or not getattr(window, "title", "")
+    ):
+        return ocr.recognize(image)
+
+    try:
+        from agent_controller.action.scaling import CoordinateScaler
+
+        scale = CoordinateScaler.detect().scale or 1.0
+    except Exception:  # noqa: BLE001 - scale detection is best-effort
+        scale = 1.0
+
+    img_w, img_h = image.size
+    box = _crop_box_physical(window.rect, scale, img_w, img_h)
+    if box is None:
+        return ocr.recognize(image)
+
+    pl, pt, pr, pb = box
+    crop = image.crop((pl, pt, pr, pb))
+    regions = ocr.recognize(crop)
+    offset = []
+    for r in regions:
+        x, y, w, h = r.bbox
+        offset.append(OCRResult(text=r.text, bbox=(x + pl, y + pt, w, h), confidence=r.confidence))
+    return offset
 
 
 def get_screen_representation() -> ScreenRepresentation:
@@ -59,11 +128,16 @@ def get_screen_representation() -> ScreenRepresentation:
     """
     image = _capture_screen()
 
+    try:
+        window = get_active_window()
+    except Exception:  # noqa: BLE001 - window info is best-effort context
+        window = None
+
     detector = get_detector()
     ocr = get_ocr_engine()
 
     visual_elements = detector.detect(image)
-    text_regions = ocr.recognize(image)
+    text_regions = _ocr_regions(ocr, image, window)
 
     all_elements = list(visual_elements)
     for region in text_regions:
@@ -91,14 +165,34 @@ def get_screen_representation() -> ScreenRepresentation:
 
     deduped = deduplicate_elements(all_elements)
 
-    try:
-        window = get_active_window()
-    except Exception:  # noqa: BLE001 - window info is best-effort context
-        window = None
-
     return ScreenRepresentation(deduped, window=window)
 
 
 def perceive_screen() -> str:
     """Return the current screen as LLM-readable text markup."""
     return get_screen_representation().to_markup()
+
+
+def warmup_perception() -> bool:
+    """Pre-build the configured detector + OCR engine outside the agent loop.
+
+    The OCR/detector factories cache their engine per backend, but the heavy
+    model is still built lazily on first inference. PaddleOCR's cold start
+    (>30s) exceeds the code-sandbox timeout, so if the first inference happens
+    inside the agent's ``screenshot()`` call it gets killed and the agent never
+    sees the screen. Calling this once at startup pays that cost up front; every
+    later ``screenshot()`` then reuses the cached, warm engine (fast inference).
+
+    Best-effort: returns True on success, False on any failure, and never
+    raises — perception still works without warmup, just slower on first use.
+    """
+    try:
+        from PIL import Image
+
+        probe = Image.new("RGB", (32, 32), "white")
+        get_detector().detect(probe)
+        get_ocr_engine().recognize(probe)
+        return True
+    except Exception:  # noqa: BLE001 - warmup is an optimization, never required
+        logger.warning("perception warmup failed; first screenshot may be slow", exc_info=True)
+        return False

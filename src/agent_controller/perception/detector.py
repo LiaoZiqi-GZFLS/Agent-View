@@ -55,22 +55,38 @@ class MockDetector(BaseDetector):
         ]
 
 
+_DETECTOR_CACHE: dict[str, BaseDetector] = {}
+
+
 def get_detector(backend: Optional[str] = None) -> BaseDetector:
-    """Return a detector for the given backend (defaults to settings)."""
+    """Return a cached detector for the given backend (defaults to settings).
+
+    Memoized per backend at module level so a heavy backend (e.g. omniparser's
+    YOLO weights) is loaded only once per process instead of being rebuilt on
+    every screenshot. ``mock``/``opencv`` are cheap but cached for consistency.
+    """
     from agent_controller.config import settings
 
     backend = backend or settings.detector_backend
+    cached = _DETECTOR_CACHE.get(backend)
+    if cached is not None:
+        return cached
+
     if backend == "mock":
-        return MockDetector()
-    if backend == "opencv":
+        detector: BaseDetector = MockDetector()
+    elif backend == "opencv":
         from agent_controller.perception.detectors.opencv import OpenCVDetector
 
-        return OpenCVDetector()
-    if backend == "omniparser":
+        detector = OpenCVDetector()
+    elif backend == "omniparser":
         from agent_controller.perception.detectors.omniparser import OmniParserDetector
 
-        return OmniParserDetector()
-    raise ValueError(f"Unknown detector backend: {backend}")
+        detector = OmniParserDetector()
+    else:
+        raise ValueError(f"Unknown detector backend: {backend}")
+
+    _DETECTOR_CACHE[backend] = detector
+    return detector
 
 
 class UIDetector(BaseDetector):
