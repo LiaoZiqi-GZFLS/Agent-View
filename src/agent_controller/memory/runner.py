@@ -35,13 +35,19 @@ from agent_controller.planning.orchestrator import Orchestrator
 logger = logging.getLogger(__name__)
 
 
-def run_task(agent, task: str):
-    """Run ``task`` on ``agent`` with memory recording and recovery checkpointing."""
+def run_task(agent, task: str, *, reset: bool = True, planning: bool | None = None):
+    """Run ``task`` on ``agent`` with memory recording and recovery checkpointing.
+
+    ``reset`` is threaded into the flat ``agent.run`` path so chat mode can keep
+    the LLM conversation history across turns (``reset=False``); it has no effect
+    on the planning path. ``planning`` overrides ``settings.planning_enabled``
+    when not ``None`` (chat passes ``False`` to force the flat path).
+    """
     mem_on = settings.memory_enabled
     rec_on = settings.recovery_enabled
-    plan_on = settings.planning_enabled
+    plan_on = settings.planning_enabled if planning is None else planning
     if not mem_on and not rec_on and not plan_on:
-        return agent.run(task)
+        return agent.run(task, reset=reset)
 
     recorder = None
     if mem_on:
@@ -60,7 +66,7 @@ def run_task(agent, task: str):
         if plan_on:
             result = Orchestrator(agent).run(task)
         else:
-            result = agent.run(task)
+            result = agent.run(task, reset=reset)
     except Exception as exc:  # noqa: BLE001
         error = exc
         raise

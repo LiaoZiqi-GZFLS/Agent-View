@@ -13,7 +13,7 @@ class _Agent:
         self.record_step = record_step
         self.calls = 0
 
-    def run(self, task):
+    def run(self, task, reset=True):
         self.calls += 1
         if self.record_step:
             from agent_controller.memory.recorder import get_current_recorder
@@ -118,7 +118,7 @@ def test_recovery_only_enters_wrapper_and_sets_stack(tmp_path):
     seen = {}
     try:
         class _A:
-            def run(self, task):
+            def run(self, task, reset=True):
                 from agent_controller.recovery.stack import get_current_stack
                 seen["stack"] = get_current_stack()
                 return "ok"
@@ -133,7 +133,7 @@ def test_stack_cleared_after_run(tmp_path):
     _patch_settings(tmp_path, enabled=False, recovery=True)
     try:
         class _A:
-            def run(self, task):
+            def run(self, task, reset=True):
                 return "ok"
         run_task(_A(), "t")
         from agent_controller.recovery.stack import get_current_stack
@@ -164,7 +164,7 @@ def test_both_enabled_sets_stack_and_persists(tmp_path):
         with patch("agent_controller.memory.runner.get_active_window",
                    return_value=MagicMock(title="App")):
             class _A:
-                def run(self, task):
+                def run(self, task, reset=True):
                     from agent_controller.recovery.stack import get_current_stack
                     from agent_controller.memory.recorder import get_current_recorder
                     from agent_controller.memory.models import TrajectoryStep
