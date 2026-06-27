@@ -58,3 +58,34 @@ def test_context_and_compact_invoke_skills(monkeypatch):
     assert session.dispatch(":context").output == "SKILL-OUTPUT"
     assert session.dispatch(":compact").output == "SKILL-OUTPUT"
     assert calls == []
+
+
+def test_task_dispatch_first_turn_resets_then_continues():
+    session, calls = make_session()
+    out1 = session.dispatch("打开计算器")
+    assert out1.output == "ran:打开计算器"
+    out2 = session.dispatch("再点等号")
+    assert out2.output == "ran:再点等号"
+    assert calls[0] == {"task": "打开计算器", "reset": True, "planning": False}
+    assert calls[1] == {"task": "再点等号", "reset": False, "planning": False}
+
+
+def test_reset_command_restarts_context_next_turn():
+    session, calls = make_session()
+    session.dispatch("第一步")          # reset=True
+    session.dispatch("第二步")          # reset=False
+    session.dispatch(":reset")          # arm reset
+    session.dispatch("新话题")          # reset=True again
+    assert [c["reset"] for c in calls] == [True, False, True]
+
+
+def test_failed_turn_does_not_kill_session_or_flip_reset():
+    def boom(agent, task, *, reset, planning):
+        raise RuntimeError("kaboom")
+
+    session, _ = make_session(run_task=boom)
+    result = session.dispatch("会出错的任务")
+    assert result.should_exit is False
+    assert "kaboom" in result.output
+    # _reset_next stays True because the turn never completed.
+    assert session._reset_next is True

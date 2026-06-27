@@ -46,5 +46,11 @@ class ChatSession:
         return result.output if result.success else f"Error: {result.output}"
 
     def _run_turn(self, task: str) -> str:
-        # Implemented in Task 3.
-        raise NotImplementedError
+        try:
+            result = self._run_task(
+                self._agent, task, reset=self._reset_next, planning=False
+            )
+        except Exception as exc:  # noqa: BLE001 - a failed turn must not kill the session
+            return f"⚠ 任务执行出错：{exc}"
+        self._reset_next = False
+        return str(result)
