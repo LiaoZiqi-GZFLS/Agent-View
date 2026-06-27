@@ -234,6 +234,20 @@ def _run_context(args: argparse.Namespace) -> int:
     return 0 if result.success else 1
 
 
+def _resolve_raw_args(raw_args: list[str], known_commands: set[str]) -> list[str]:
+    """Map raw argv into a subcommand-prefixed form.
+
+    Empty argv drops into the interactive ``chat`` REPL. A bare task string
+    (first token is neither a known subcommand nor a flag) gets an implicit
+    ``run`` prefix, preserving the legacy ``cli "任务"`` shorthand.
+    """
+    if not raw_args:
+        return ["chat"]
+    if raw_args[0] not in known_commands and not raw_args[0].startswith("-"):
+        return ["run"] + raw_args
+    return raw_args
+
+
 def main() -> int:
     configure_stdio_utf8()
     parser = argparse.ArgumentParser(description="Agent Controller CLI")
