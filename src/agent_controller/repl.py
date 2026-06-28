@@ -42,7 +42,10 @@ class ChatSession:
         return DispatchResult(output=self._run_turn(text))
 
     def _run_skill(self, skill) -> str:
-        result = skill.run({})
+        try:
+            result = skill.run({})
+        except Exception as exc:  # noqa: BLE001 - a skill crash must not kill the session
+            return f"⚠ 命令执行出错：{exc}"
         return result.output if result.success else f"Error: {result.output}"
 
     def _run_turn(self, task: str) -> str:

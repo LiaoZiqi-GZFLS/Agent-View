@@ -60,6 +60,22 @@ def test_context_and_compact_invoke_skills(monkeypatch):
     assert calls == []
 
 
+def test_skill_exception_does_not_kill_session(monkeypatch):
+    import agent_controller.repl as repl
+
+    class BoomSkill:
+        def run(self, args):
+            raise RuntimeError("skill-kaboom")
+
+    monkeypatch.setattr(repl, "ContextSkill", BoomSkill)
+    session, calls = make_session()
+    result = session.dispatch(":context")
+    assert result.should_exit is False
+    assert "skill-kaboom" in result.output
+    assert calls == []
+
+
+
 def test_task_dispatch_first_turn_resets_then_continues():
     session, calls = make_session()
     out1 = session.dispatch("打开计算器")
