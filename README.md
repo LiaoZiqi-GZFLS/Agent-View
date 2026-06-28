@@ -8,12 +8,12 @@
 
 四层分层 SDK，每层边界清晰、可独立替换：
 
-| 层 | 模块 | 职责 |
-|----|------|------|
-| 感知层 | `perception/` | 截图（mss）、UI 元素检测、OCR、窗口信息 |
-| 表示层 | `representation/` | 元素 ID 注册、生成文本标记、解析 LLM 引用 |
-| 执行层 | `action/` | 鼠标、键盘、剪贴板、启动应用、重试 |
-| Agent 层 | `agent/` + `cli.py` | smolagents CodeAgent 工具封装与编排 |
+| 层       | 模块                    | 职责                                      |
+| -------- | ----------------------- | ----------------------------------------- |
+| 感知层   | `perception/`         | 截图（mss）、UI 元素检测、OCR、窗口信息   |
+| 表示层   | `representation/`     | 元素 ID 注册、生成文本标记、解析 LLM 引用 |
+| 执行层   | `action/`             | 鼠标、键盘、剪贴板、启动应用、重试        |
+| Agent 层 | `agent/` + `cli.py` | smolagents CodeAgent 工具封装与编排       |
 
 屏幕被转换成带 ID 的文本标记，例如：
 
@@ -48,6 +48,10 @@ cp .env.example .env
 python examples/calculator_example.py
 # 或直接用 CLI
 python -m agent_controller.cli "打开计算器，计算 1 + 1"
+
+# 交互模式（REPL，进程常驻，同一会话内连续对话记忆）
+python -m agent_controller.cli chat      # 或不带参数直接 python -m agent_controller.cli
+# REPL 内：exit/quit 退出（空提示符下连按两次 Ctrl-C 亦可），:reset 清空会话记忆，:context/:compact 查看/压缩
 ```
 
 ## 技术栈
@@ -63,6 +67,7 @@ python -m agent_controller.cli "打开计算器，计算 1 + 1"
 - **Kimi-VL 作为 `look` 后端** —— 无需改代码。把 `VISION_MODEL` / `VISION_BASE_URL` /
   `VISION_API_KEY` 指向本地 Kimi-VL 的 OpenAI 兼容端点（vLLM/SGLang），`look` 工具
   与通用视觉 grounding 即自动改用 Kimi-VL：
+
   ```
   VISION_MODEL=openai/<kimi-vl-model>
   VISION_BASE_URL=http://localhost:8000/v1
@@ -71,7 +76,6 @@ python -m agent_controller.cli "打开计算器，计算 1 + 1"
   `GROUNDING_UITARS_MODEL` / `GROUNDING_UITARS_BASE_URL` 后，"自然语言目标 → 坐标"
   的视觉 grounding 在升级相位优先走 UI-TARS（置信度高于通用 VisionLLM）。坐标空间默认
   `[0,1000]` 归一化，可用 `GROUNDING_UITARS_COORD_SPACE` 切换。默认关闭。
-
 - **元素检测**：OpenCV 启发式（默认，零模型依赖）/ OmniParser（可选，需本地模型）/ mock；通过 `DETECTOR_BACKEND` 切换
 - **执行**：pyautogui + pyperclip（点击前按显示器 DPI 做物理→逻辑坐标换算）
 
@@ -79,57 +83,57 @@ python -m agent_controller.cli "打开计算器，计算 1 + 1"
 
 `.env` 支持的关键变量（见 `.env.example`）：
 
-| 变量 | 默认 | 说明 |
-|------|------|------|
-| `LLM_MODEL` | `deepseek/deepseek-chat` | litellm 模型 ID |
-| `LLM_API_KEY` | — | LLM API Key |
-| `LLM_BASE_URL` | — | 可选自定义 base url |
-| `OCR_BACKEND` | `paddleocr` | `paddleocr` 或 `easyocr` |
-| `DETECTOR_BACKEND` | `opencv` | `opencv` / `omniparser` / `mock` |
-| `VERIFY_ACTIONS` | `true` | 动作后截图对比，向 LLM 报告是否生效 |
-| `MEMORY_ENABLED` | `true` | 记录成功任务路径，相似任务时供 LLM 参考 |
-| `MEMORY_PATH` | `memory/trajectories.json` | 记忆库 JSON 路径 |
-| `MEMORY_RECALL_LIMIT` | `5` | recall 一次返回的历史轨迹条数上限 |
-| `MEMORY_RECALL_STRATEGY` | `similarity` | `recent`（最近 N 条）/ `similarity`（按任务相似度排序） |
-| `RECOVERY_ENABLED` | `true` | 卡住时回到安全点重新决策（错误恢复 Level 4） |
-| `RECOVERY_STUCK_THRESHOLD` | `2` | 连续多少次屏幕无变化判定为卡住并提示 restore |
-| `PLANNING_ENABLED` | `true` | 分层规划（Manager/Worker）总开关；`false` 回退到扁平单智能体循环 |
-| `PLANNING_MODEL` | — | 规划用模型，空则用 `LLM_MODEL` |
-| `PLANNING_MAX_SUBTASKS` | `20` | 子任务循环硬上限 |
-| `PLANNING_MAX_FAILURES` | `3` | 连续子任务失败次数上限，达到则中止 |
-| `PLANNING_REPLAN` | `true` | 每个子任务后重规划（PHP）；`false` 为一次性规划 |
-| `PLANNING_BON_ENABLED` | `false` | 计划级 Behavior Best-of-N（仅首次规划，默认关）|
-| `PLANNING_BON_N` | `3` | 采样的候选计划数 |
-| `PLANNING_BON_TEMPERATURE` | `0.7` | 候选多样性采样温度 |
-| `PLANNING_JUDGE_MODEL` | — | 评审模型，空则回退 `PLANNING_MODEL` → `LLM_MODEL` |
-| `REFLECTION_ENABLED` | `true` | 每次任务结束后自动调用 LLM 生成反思与标签 |
-| `REFLECTION_MODEL` | — | 反思专用模型，空则用 `LLM_MODEL` |
-| `EXPERIENCE_AUTO_EXTRACT` | `true` | 自动从成功轨迹簇中提取可复用 `ExperienceSkill` |
-| `EXPERIENCE_SKILL_EXTRACT_THRESHOLD` | `3` | 触发技能提取的同类成功轨迹数量阈值 |
-| `EXPERIENCE_STORE_PATH` | `memory/experience_skills.json` | 可复用技能库路径 |
-| `ANTI_PATTERNS_PATH` | `memory/anti_patterns.json` | 避坑模式库路径 |
-| `GROUNDING_ENABLED` | `true` | 启用 Mixture-of-Grounding 路由（关闭则回退到 resolve()） |
-| `GROUNDING_CONFIDENCE_THRESHOLD` | `0.6` | 路由短路阈值：高于此置信度即采用，不再升级到视觉 |
-| `GROUNDING_ESCALATE_TO_VISION` | `true` | 启发式全部低于阈值时升级到 Vision LLM 专家 |
-| `CODE_SANDBOX_MODE` | `restricted` | 代码沙箱模式：`restricted` / `confirm_each` / `unrestricted` |
-| `CODE_WORKING_DIR` | `.` | 代码执行的工作目录 |
-| `CODE_EXEC_TIMEOUT` | `30` | 代码执行超时（秒） |
-| `SKILL_ENABLED` | `true` | 是否启用 Skill 系统 |
-| `SKILL_PATHS` | — | 额外的 Skill 搜索路径（逗号分隔） |
-| `SKILL_DEFAULT_TIMEOUT` | `600` | Skill 默认超时（秒） |
-| `MCP_PLAYWRIGHT_ENABLED` | `true` | 内置 Playwright MCP server |
-| `MCP_UIA_ENABLED` | `true` | 内置 UIA MCP server（仅 Windows） |
-| `MCP_HOST_ENABLED` | `false` | 对外暴露 Agent-Controller 为 MCP host |
-| `PERCEPTION_UIA_FULL_TREE` | `false` | 注入完整 UIA 可交互树（纯 UIA 快速感知开关） |
-| `PERCEPTION_UIA_SCROLLABLE` | `true` | 注入可滚动区域 + 当前滚动位置 |
-| `PERCEPTION_UIA_MAX_ITEMS` | `0` | list/tree items 注入上限（0=不注入） |
-| `INPUT_TOOLS_ENABLED` | `true` | Move/Shortcut/Wait/WaitFor/Multi* 输入工具组 |
-| `WINDOW_TOOLS_ENABLED` | `true` | App（启动/切换/缩放/列窗）+ Process（列举/终止）工具组 |
-| `SYSTEM_TOOLS_ENABLED` | `true` | Clipboard/Notification/Registry 工具组 |
-| `FILESYSTEM_TOOL_ENABLED` | `true` | FileSystem 扩展（copy/move/delete/search/info） |
-| `SCRAPE_TOOL_ENABLED` | `true` | Scrape 网页抓取（私网阻断） |
-| `POWERSHELL_TOOL_ENABLED` | `false` | 全开放 PowerShell（默认关；开启后逐次确认） |
-| `DANGEROUS_TOOLS_CONFIRM` | `true` | 危险工具逐次确认；`false`=信任环境全放行 |
+| 变量                                   | 默认                              | 说明                                                               |
+| -------------------------------------- | --------------------------------- | ------------------------------------------------------------------ |
+| `LLM_MODEL`                          | `deepseek/deepseek-chat`        | litellm 模型 ID                                                    |
+| `LLM_API_KEY`                        | —                                | LLM API Key                                                        |
+| `LLM_BASE_URL`                       | —                                | 可选自定义 base url                                                |
+| `OCR_BACKEND`                        | `paddleocr`                     | `paddleocr` 或 `easyocr`                                       |
+| `DETECTOR_BACKEND`                   | `opencv`                        | `opencv` / `omniparser` / `mock`                             |
+| `VERIFY_ACTIONS`                     | `true`                          | 动作后截图对比，向 LLM 报告是否生效                                |
+| `MEMORY_ENABLED`                     | `true`                          | 记录成功任务路径，相似任务时供 LLM 参考                            |
+| `MEMORY_PATH`                        | `memory/trajectories.json`      | 记忆库 JSON 路径                                                   |
+| `MEMORY_RECALL_LIMIT`                | `5`                             | recall 一次返回的历史轨迹条数上限                                  |
+| `MEMORY_RECALL_STRATEGY`             | `similarity`                    | `recent`（最近 N 条）/ `similarity`（按任务相似度排序）        |
+| `RECOVERY_ENABLED`                   | `true`                          | 卡住时回到安全点重新决策（错误恢复 Level 4）                       |
+| `RECOVERY_STUCK_THRESHOLD`           | `2`                             | 连续多少次屏幕无变化判定为卡住并提示 restore                       |
+| `PLANNING_ENABLED`                   | `true`                          | 分层规划（Manager/Worker）总开关；`false` 回退到扁平单智能体循环 |
+| `PLANNING_MODEL`                     | —                                | 规划用模型，空则用`LLM_MODEL`                                    |
+| `PLANNING_MAX_SUBTASKS`              | `20`                            | 子任务循环硬上限                                                   |
+| `PLANNING_MAX_FAILURES`              | `3`                             | 连续子任务失败次数上限，达到则中止                                 |
+| `PLANNING_REPLAN`                    | `true`                          | 每个子任务后重规划（PHP）；`false` 为一次性规划                  |
+| `PLANNING_BON_ENABLED`               | `false`                         | 计划级 Behavior Best-of-N（仅首次规划，默认关）                    |
+| `PLANNING_BON_N`                     | `3`                             | 采样的候选计划数                                                   |
+| `PLANNING_BON_TEMPERATURE`           | `0.7`                           | 候选多样性采样温度                                                 |
+| `PLANNING_JUDGE_MODEL`               | —                                | 评审模型，空则回退`PLANNING_MODEL` → `LLM_MODEL`              |
+| `REFLECTION_ENABLED`                 | `true`                          | 每次任务结束后自动调用 LLM 生成反思与标签                          |
+| `REFLECTION_MODEL`                   | —                                | 反思专用模型，空则用`LLM_MODEL`                                  |
+| `EXPERIENCE_AUTO_EXTRACT`            | `true`                          | 自动从成功轨迹簇中提取可复用`ExperienceSkill`                    |
+| `EXPERIENCE_SKILL_EXTRACT_THRESHOLD` | `3`                             | 触发技能提取的同类成功轨迹数量阈值                                 |
+| `EXPERIENCE_STORE_PATH`              | `memory/experience_skills.json` | 可复用技能库路径                                                   |
+| `ANTI_PATTERNS_PATH`                 | `memory/anti_patterns.json`     | 避坑模式库路径                                                     |
+| `GROUNDING_ENABLED`                  | `true`                          | 启用 Mixture-of-Grounding 路由（关闭则回退到 resolve()）           |
+| `GROUNDING_CONFIDENCE_THRESHOLD`     | `0.6`                           | 路由短路阈值：高于此置信度即采用，不再升级到视觉                   |
+| `GROUNDING_ESCALATE_TO_VISION`       | `true`                          | 启发式全部低于阈值时升级到 Vision LLM 专家                         |
+| `CODE_SANDBOX_MODE`                  | `restricted`                    | 代码沙箱模式：`restricted` / `confirm_each` / `unrestricted` |
+| `CODE_WORKING_DIR`                   | `.`                             | 代码执行的工作目录                                                 |
+| `CODE_EXEC_TIMEOUT`                  | `30`                            | 代码执行超时（秒）                                                 |
+| `SKILL_ENABLED`                      | `true`                          | 是否启用 Skill 系统                                                |
+| `SKILL_PATHS`                        | —                                | 额外的 Skill 搜索路径（逗号分隔）                                  |
+| `SKILL_DEFAULT_TIMEOUT`              | `600`                           | Skill 默认超时（秒）                                               |
+| `MCP_PLAYWRIGHT_ENABLED`             | `true`                          | 内置 Playwright MCP server                                         |
+| `MCP_UIA_ENABLED`                    | `true`                          | 内置 UIA MCP server（仅 Windows）                                  |
+| `MCP_HOST_ENABLED`                   | `false`                         | 对外暴露 Agent-Controller 为 MCP host                              |
+| `PERCEPTION_UIA_FULL_TREE`           | `false`                         | 注入完整 UIA 可交互树（纯 UIA 快速感知开关）                       |
+| `PERCEPTION_UIA_SCROLLABLE`          | `true`                          | 注入可滚动区域 + 当前滚动位置                                      |
+| `PERCEPTION_UIA_MAX_ITEMS`           | `0`                             | list/tree items 注入上限（0=不注入）                               |
+| `INPUT_TOOLS_ENABLED`                | `true`                          | Move/Shortcut/Wait/WaitFor/Multi* 输入工具组                       |
+| `WINDOW_TOOLS_ENABLED`               | `true`                          | App（启动/切换/缩放/列窗）+ Process（列举/终止）工具组             |
+| `SYSTEM_TOOLS_ENABLED`               | `true`                          | Clipboard/Notification/Registry 工具组                             |
+| `FILESYSTEM_TOOL_ENABLED`            | `true`                          | FileSystem 扩展（copy/move/delete/search/info）                    |
+| `SCRAPE_TOOL_ENABLED`                | `true`                          | Scrape 网页抓取（私网阻断）                                        |
+| `POWERSHELL_TOOL_ENABLED`            | `false`                         | 全开放 PowerShell（默认关；开启后逐次确认）                        |
+| `DANGEROUS_TOOLS_CONFIRM`            | `true`                          | 危险工具逐次确认；`false`=信任环境全放行                         |
 
 ## 测试
 
@@ -221,6 +225,7 @@ python -m agent_controller.cli "运行 pytest tests/test_memory_store.py -v"
 ```
 
 安全模式通过 `CODE_SANDBOX_MODE` 控制：
+
 - `restricted`（默认）：仅允许白名单内模块，禁止网络与文件系统越界访问
 - `confirm_each`：每次执行前需用户确认
 - `unrestricted`：完全开放（仅限可信环境）
@@ -234,14 +239,14 @@ Skill 系统支持从 `.claude/skills/agent_controller/` 加载外部 Skill 入�
 
 ## 路线图
 
-- [x] 接入真实 UI 元素检测模型（OpenCV 启发式已落地；OmniParser 骨架就绪，待接入推理）
-- [x] DPI / 缩放坐标换算
-- [x] 感知去重与确定性元素 ID
-- [x] OmniParser 真实推理映射
-- [x] 操作前后截图对比接入工具层（动作后向 LLM 报告是否生效，只报告不自动重试）
-- [x] 动作记忆层 v1（记录成功路径 + recall 工具顾问式召回；重放就绪，待下期）
-- [x] 动作记忆层 v2（语义召回：按任务相似度排序历史路径）
-- [x] checkpoint 与状态恢复 v1（错误恢复 Level 4：安全点+重做阶段，顾问式）
-- [x] 代码能力与内置 Skill 系统（Python/Shell、文件、测试、skill 调用）
-- [x] Playwright/UIA MCP 内置 skill 与对外 MCP host
+- [X] 接入真实 UI 元素检测模型（OpenCV 启发式已落地；OmniParser 骨架就绪，待接入推理）
+- [X] DPI / 缩放坐标换算
+- [X] 感知去重与确定性元素 ID
+- [X] OmniParser 真实推理映射
+- [X] 操作前后截图对比接入工具层（动作后向 LLM 报告是否生效，只报告不自动重试）
+- [X] 动作记忆层 v1（记录成功路径 + recall 工具顾问式召回；重放就绪，待下期）
+- [X] 动作记忆层 v2（语义召回：按任务相似度排序历史路径）
+- [X] checkpoint 与状态恢复 v1（错误恢复 Level 4：安全点+重做阶段，顾问式）
+- [X] 代码能力与内置 Skill 系统（Python/Shell、文件、测试、skill 调用）
+- [X] Playwright/UIA MCP 内置 skill 与对外 MCP host
 - [ ] 跨平台执行层（macOS / Linux）
