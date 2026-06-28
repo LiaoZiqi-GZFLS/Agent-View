@@ -213,6 +213,55 @@ async def _run(task: str) -> None:
         await manager.stop()
 
 
+async def _run_chat() -> None:
+    """Interactive REPL: persistent process with continuous conversational memory.
+
+    Starts MCP + agent + perception warmup once, then loops reading lines and
+    dispatching them through a ChatSession. Ctrl-C needs two consecutive presses
+    at an empty prompt to exit (avoids accidental exit); Ctrl-C during a running
+    task interrupts that task and returns to the prompt; Ctrl-D (EOF) exits.
+    """
+    from agent_controller.perception import warmup_perception
+    from agent_controller.repl import ChatSession
+
+    manager = get_mcp_manager()
+    await manager.start()
+    try:
+        agent = create_agent()
+        warmup_perception()
+        session = ChatSession(agent)
+        print(
+            "交互模式已启动。输入任务回车执行；"
+            "exit/quit 退出，:reset 清空会话记忆，:context/:compact 查看/压缩。"
+        )
+        interrupt_armed = False
+        while True:
+            try:
+                line = input("» ")
+            except EOFError:
+                print()
+                break
+            except KeyboardInterrupt:
+                if interrupt_armed:
+                    print()
+                    break
+                interrupt_armed = True
+                print("\n再按一次 Ctrl-C 退出")
+                continue
+            interrupt_armed = False
+            try:
+                result = session.dispatch(line)
+            except KeyboardInterrupt:
+                print("\n⚠ 已中断当前任务")
+                continue
+            if result.output:
+                print(result.output)
+            if result.should_exit:
+                break
+    finally:
+        await manager.stop()
+
+
 def _run_init(args: argparse.Namespace) -> int:
     skill = InitSkill()
     result = skill.run({"output_path": args.output, "overwrite": args.overwrite})
@@ -273,17 +322,18 @@ def main() -> int:
     context_parser = subparsers.add_parser("context", help="Show current context usage")
     context_parser.set_defaults(handler=_run_context)
 
-    raw_args = sys.argv[1:]
-    known_commands = {"run", "init", "compact", "context"}
-    # Backward compatibility: a bare task like "打开计算器" is not a subcommand,
-    # so prepend the implicit "run" subcommand before parsing.
-    if raw_args and raw_args[0] not in known_commands and not raw_args[0].startswith("-"):
-        raw_args = ["run"] + raw_args
+    subparsers.add_parser("chat", help="Start an interactive REPL session")
 
+    known_commands = {"run", "init", "compact", "context", "chat"}
+    raw_args = _resolve_raw_args(sys.argv[1:], known_commands)
     args = parser.parse_args(raw_args)
 
     # 危险工具门控：交互式确认（非 TTY 自动拒绝）。
     set_confirmer(default_confirmer)
+
+    if args.command == "chat":
+        asyncio.run(_run_chat())
+        return 0
 
     if args.command == "run":
         task = " ".join(args.task)
