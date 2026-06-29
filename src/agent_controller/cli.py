@@ -263,7 +263,7 @@ def _banner(fresh: bool) -> str:
         "exit/quit 退出，:reset 清空会话记忆，:context/:compact 查看/压缩。"
         "任务执行中按 Ctrl-C 可暂停。"
     )
-    return base + "（--fresh：每轮重置）" if fresh else base
+    return (base + "（--fresh：每轮重置）") if fresh else base
 
 
 async def _run_chat(fresh: bool = False) -> None:

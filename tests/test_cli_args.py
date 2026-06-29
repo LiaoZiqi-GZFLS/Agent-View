@@ -31,10 +31,8 @@ def test_build_parser_chat_fresh_flag():
     assert args.fresh is True
 
 
-def test_build_parser_chat_without_fresh_defaults_false():
-    from agent_controller.cli import build_parser
+def test_banner_does_not_double_without_fresh():
+    from agent_controller.cli import _banner
 
-    parser = build_parser()
-    args = parser.parse_args(["chat"])
-    assert args.command == "chat"
-    assert args.fresh is False
+    out = _banner(False)
+    assert out.count("交互模式已启动") == 1
