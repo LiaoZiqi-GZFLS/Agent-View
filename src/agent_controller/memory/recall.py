@@ -18,6 +18,7 @@ from agent_controller.memory.models import (
     ExperienceSkill,
     Trajectory,
 )
+from agent_controller.memory.its_retrieval import InformationTheoreticRetrieval
 from agent_controller.memory.similarity import task_similarity
 from agent_controller.memory.store import MemoryStore
 
@@ -42,6 +43,22 @@ def similarity_n(store: MemoryStore, task: str, limit: int) -> List[Trajectory]:
             scored.append((score, traj))
     # Highest score first; ties broken by newest created_at first.
     # created_at is ISO-8601, so lexicographic descending equals newest-first.
+    scored.sort(key=lambda item: (item[0], item[1].created_at), reverse=True)
+    return [traj for _score, traj in scored[:limit]]
+
+
+def info_theoretic_n(store: MemoryStore, task: str, limit: int) -> List[Trajectory]:
+    """Rank trajectories by the bounded info-theoretic score, Jaccard fallback."""
+    entries = store.load()
+    if not entries:
+        return []
+    try:
+        eng = InformationTheoreticRetrieval(scoring_method="source_mi")
+        eng.fit([t.task for t in entries])
+        scores = eng.score_all(task)
+    except Exception:  # noqa: BLE001 - recall must never break the task
+        return similarity_n(store, task, limit)
+    scored = [(s, t) for s, t in zip(scores, entries) if s > 0.0]
     scored.sort(key=lambda item: (item[0], item[1].created_at), reverse=True)
     return [traj for _score, traj in scored[:limit]]
 
@@ -121,5 +138,7 @@ def get_recall_strategy(name: Optional[str] = None) -> Callable[..., List[Trajec
         return recent_n
     if name == "similarity":
         return similarity_n
+    if name == "info_theoretic":
+        return info_theoretic_n
     logger.warning("Unknown recall strategy %r; falling back to similarity", name)
     return similarity_n

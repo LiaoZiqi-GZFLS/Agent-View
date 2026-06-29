@@ -100,7 +100,7 @@ class Settings(BaseSettings):
     memory_enabled: bool = True
     memory_path: str = "memory/trajectories.json"
     memory_recall_limit: int = 5
-    memory_recall_strategy: Literal["recent", "similarity"] = "similarity"
+    memory_recall_strategy: Literal["recent", "similarity", "info_theoretic"] = "info_theoretic"
 
     # Error recovery Level 4 (checkpoint & restore)
     recovery_enabled: bool = True
