@@ -202,8 +202,8 @@ def run_task(agent, task: str, *, reset: bool = True,
         else:
             result = _run_flat(agent, task, reset, on_step)
     except ChatAbort:
-        # User aborted to the prompt. Treat as a non-success completion: the
-        # finally block still records the (partial) trajectory best-effort.
+        # User aborted to the prompt. Interrupt defensively and return a
+        # sentinel; the finally block still records any steps best-effort.
         try:
             agent.interrupt()
         except Exception:  # noqa: BLE001
@@ -383,7 +383,8 @@ still enters continuous chat; `--fresh` is opt-in via the explicit subcommand).
    - **Esc/RESUME** → return; streaming continues at the next step.
    - **a/Enter/ABORT** → raise `ChatAbort` → caught in `run_task`, which calls
      `agent.interrupt()` and returns `"⚠ 已中止当前任务"`; the turn ends, prompt
-     returns, session memory intact.
+     returns, session memory intact. Any steps already recorded persist
+     normally through the `finally` block.
    - **Ctrl-C/QUIT** → raise `KeyboardInterrupt` → caught by dispatch's
      `except KeyboardInterrupt` in `_run_chat` → `break` → REPL exits.
 7. `finally` resets `in_task=False`; result printed (unless empty).
@@ -397,7 +398,7 @@ still enters continuous chat; `--fresh` is opt-in via the explicit subcommand).
 | `_getch` unavailable (no TTY / non-interactive) | `_pause_menu` returns RESUME; task continues rather than hangs |
 | `agent.interrupt()` raises on abort | swallowed; sentinel still returned |
 | Turn raises any other exception | existing `_run_turn` try/except → `⚠ 任务执行出错：…`, session survives |
-| Abort mid-turn | `finally` memory block still records the partial trajectory (success=False) |
+| Abort mid-turn | `except ChatAbort` in `run_task` calls `agent.interrupt()` and returns the sentinel; any steps already recorded persist normally via the `finally` block (best-effort) |
 
 SIGINT handler is installed only for the duration of `_run_chat` and restored in
 `finally`, so the single-shot `run` path and tests are unaffected.

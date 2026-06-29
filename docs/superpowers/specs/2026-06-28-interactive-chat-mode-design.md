@@ -11,6 +11,7 @@
 目标:增加一个**交互模式(REPL)**,让进程常驻,用户一句句敲任务、连续响应,且 **同一次会话内 agent 能"记得"上一轮的对话/操作**(可接"再点一下那个按钮"这类指代)。
 
 非目标(本期不做):
+
 - 不改变现有单次 `run` 模式的任何行为。
 - 不让 `:context`/`:compact` 反映 agent 的跨轮对话上下文(见 §5 局限)。
 - 不为 Ctrl-C 状态机写脆弱的 stdin 模拟单测(靠手动验收)。
@@ -22,6 +23,7 @@
 **结论:chat 模式强制走扁平单 agent 路径(`planning=False`),连续记忆才成立。** 单次 `run` 模式不受影响,`planning` 照旧。这也符合交互场景——"规划"由用户逐句输入承担,扁平单 agent 更贴合。
 
 两种"记忆"各司其职、语义不冲突:
+
 - **连续的**:LLM 对话上下文(`agent.memory`,靠 `reset=False`)。
 - **按轮独立的**:动作轨迹记录 + recovery checkpoint(每次 `run_task` 调用新建);磁盘记忆库(trajectories.json)照常跨轮累积。
 
@@ -82,6 +84,7 @@ def run_task(agent, task: str, *, reset: bool = True, planning: bool | None = No
 - `planning: bool | None = None` —— `None` 沿用 `settings.planning_enabled`(现有行为);chat 显式传 `False` 强制扁平路径。
 
 改动点:
+
 - `plan_on = settings.planning_enabled if planning is None else planning`(原直接读 settings)。
 - 扁平分支 `result = agent.run(task)` → `result = agent.run(task, reset=reset)`。
 - planning 分支 `Orchestrator(agent).run(task)` 不变(chat 传 `planning=False` 不会走到;`reset` 对其无意义,忽略)。
