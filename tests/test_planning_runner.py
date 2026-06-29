@@ -21,6 +21,8 @@ def _patch_runner_settings(tmp_path, planning, memory=False):
     st.recovery_enabled = False
     st.recovery_stuck_threshold = 2
     st.planning_enabled = planning
+    st.planning_skip_simple = False   # these tests assert the orchestrator path
+    st.reflection_min_steps = 0
     return st
 
 
@@ -59,6 +61,35 @@ def test_planning_on_with_memory_records_trajectory(tmp_path):
         loaded = MemoryStore(st.memory_path).load()
         assert len(loaded) == 1
         assert loaded[0].task == "do it"
+    finally:
+        patch.stopall()
+
+
+def test_planning_failure_records_trajectory_as_failed(tmp_path):
+    # A swallowed planning failure (Orchestrator.succeeded is False) must persist
+    # the trajectory with success=False so the experience/skill layers don't learn
+    # from a failed run — even though Orchestrator.run returned a normal string.
+    st = _patch_runner_settings(tmp_path, planning=True, memory=True)
+    st.reflection_enabled = False
+    st.experience_auto_extract = False
+    try:
+        def _orch_run(task):
+            from agent_controller.memory.recorder import get_current_recorder
+            from agent_controller.memory.models import TrajectoryStep
+            get_current_recorder().add_step(TrajectoryStep(tool="click", target="btn_1"))
+            return "任务结束（max failures reached）"
+
+        with patch("agent_controller.memory.runner.get_active_window",
+                   return_value=MagicMock(title="App")), \
+             patch("agent_controller.memory.runner.Orchestrator") as MockOrch:
+            inst = MockOrch.return_value
+            inst.run.side_effect = _orch_run
+            inst.succeeded = False  # structured failure signal
+            out = run_task(_Agent(), "do it")
+        assert "max failures" in out
+        loaded = MemoryStore(st.memory_path).load()
+        assert len(loaded) == 1
+        assert loaded[0].success is False
     finally:
         patch.stopall()
 

@@ -196,3 +196,110 @@ def test_bon_disabled_uses_manager_directly():
         assert "all subtasks done" in result
     finally:
         patch.stopall()
+
+
+def test_succeeded_true_when_all_done():
+    _patch_orch_settings(replan=False)
+    try:
+        orch = _make_orch(_FakeManager(Plan(subtasks=[Subtask(goal="a")])), _FakeWorker())
+        orch.run("task")
+        assert orch.succeeded is True
+    finally:
+        patch.stopall()
+
+
+def test_succeeded_false_on_max_failures():
+    _patch_orch_settings(replan=False, max_failures=2)
+    try:
+        manager = _FakeManager(
+            Plan(subtasks=[Subtask(goal="a"), Subtask(goal="b"), Subtask(goal="c")])
+        )
+        worker = _FakeWorker(outcomes=[{"error": True}, {"error": True}])
+        orch = _make_orch(manager, worker)
+        orch.run("task")
+        assert orch.succeeded is False
+    finally:
+        patch.stopall()
+
+
+def test_succeeded_false_on_subtask_cap():
+    _patch_orch_settings(replan=False, max_subtasks=1)
+    try:
+        manager = _FakeManager(Plan(subtasks=[Subtask(goal="a"), Subtask(goal="b")]))
+        orch = _make_orch(manager, _FakeWorker())
+        orch.run("task")
+        assert orch.succeeded is False
+    finally:
+        patch.stopall()
+
+
+def test_error_after_action_does_not_rerun_whole_task():
+    # A Worker began acting (side effects possible), then something raised. The
+    # orchestrator must NOT fall back to a full agent.run (which would duplicate
+    # irreversible desktop actions); it reports the interruption and marks failed.
+    _patch_orch_settings(replan=False)
+    try:
+        class _BoomWorker:
+            def __init__(self):
+                self.calls = []
+
+            def run(self, subtask, context=""):
+                self.calls.append(subtask.goal)
+                raise RuntimeError("worker exploded mid-action")
+
+        class _FlatAgent:
+            def __init__(self):
+                self.calls = []
+
+            def run(self, task, reset=False):
+                self.calls.append(task)
+                return "flat-result"
+
+        agent = _FlatAgent()
+        worker = _BoomWorker()
+        orch = Orchestrator(
+            agent=agent,
+            manager=_FakeManager(Plan(subtasks=[Subtask(goal="a")])),
+            worker=worker,
+            perceive=lambda: "",
+            capture=lambda: None,
+        )
+        result = orch.run("task")
+        assert worker.calls == ["a"]       # the worker did act
+        assert agent.calls == []           # but the whole task was NOT re-run
+        assert "中断" in result
+        assert orch.succeeded is False
+    finally:
+        patch.stopall()
+
+
+def test_error_before_action_still_falls_back_to_flat_run():
+    # Failure before any Worker acted is safe to re-run flat (no side effects yet).
+    _patch_orch_settings(replan=False)
+    try:
+        class _BoomManager:
+            def plan(self, task, observation):
+                raise RuntimeError("planner exploded before acting")
+
+        class _FlatAgent:
+            def __init__(self):
+                self.calls = []
+
+            def run(self, task, reset=False):
+                self.calls.append(task)
+                return "flat-result"
+
+        agent = _FlatAgent()
+        orch = Orchestrator(
+            agent=agent,
+            manager=_BoomManager(),
+            worker=_FakeWorker(),
+            perceive=lambda: "",
+            capture=lambda: None,
+        )
+        result = orch.run("task")
+        assert result == "flat-result"
+        assert agent.calls == ["task"]
+        assert orch.succeeded is False
+    finally:
+        patch.stopall()

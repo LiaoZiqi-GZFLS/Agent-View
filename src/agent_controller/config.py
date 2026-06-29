@@ -15,6 +15,13 @@ class Settings(BaseSettings):
     llm_api_key: str | None = None
     llm_base_url: str = ""
 
+    # LLM call bounds (#7): a stuck provider must never block a task forever.
+    # Applied to every litellm call (Manager/Reflection/skill-extraction) and to
+    # the agent's LiteLLMModel. timeout is per-call seconds (0 => no timeout,
+    # litellm default); num_retries caps automatic retries (0 => none).
+    llm_timeout: int = 120
+    llm_num_retries: int = 1
+
     # Vision LLM (fallback)
     vision_model: str = ""
     vision_api_key: str | None = None
@@ -102,6 +109,7 @@ class Settings(BaseSettings):
     # Hierarchical planning (Agent-S Manager/Worker; Phase 1). On by default;
     # planning_enabled=False restores today's flat agent.run loop.
     planning_enabled: bool = True           # on by default; False → flat loop escape hatch
+    planning_skip_simple: bool = True       # #6: bypass planning for trivially simple tasks
     planning_model: str = ""                # "" → use llm_model
     planning_max_subtasks: int = 20         # hard loop ceiling
     planning_max_failures: int = 3          # consecutive subtask failures → abort
@@ -115,6 +123,10 @@ class Settings(BaseSettings):
 
     # Phase 3: experience memory + reflection
     reflection_enabled: bool = True                  # REFLECTION_ENABLED
+    # #5: only reflect (an extra LLM call) when the run failed OR accumulated at
+    # least this many steps. Short successful tasks (the common case) skip it.
+    # 0 => reflect on every recorded run (the pre-#5 behavior).
+    reflection_min_steps: int = 5                    # REFLECTION_MIN_STEPS
     reflection_model: Optional[str] = None           # REFLECTION_MODEL
     experience_auto_extract: bool = True             # EXPERIENCE_AUTO_EXTRACT
     experience_skill_extract_threshold: int = 3      # EXPERIENCE_SKILL_EXTRACT_THRESHOLD

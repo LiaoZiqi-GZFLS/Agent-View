@@ -30,6 +30,10 @@ class ExperienceStore:
     def add_trajectory(self, traj: Trajectory) -> None:
         self._traj_store.add(traj)
 
+    def add_trajectories(self, trajs: List[Trajectory]) -> None:
+        """Persist several trajectories in one write (#5 write consolidation)."""
+        self._traj_store.add_many(trajs)
+
     def load_trajectories(self) -> List[Trajectory]:
         return self._traj_store.load()
 
@@ -42,6 +46,20 @@ class ExperienceStore:
         skills = self.load_skills()
         skills = [s for s in skills if s.name != skill.name]
         skills.append(skill)
+        self._save_skills(skills)
+
+    def add_skills(self, new_skills: List[ExperienceSkill]) -> None:
+        """Persist several skills in one write (#5 write consolidation).
+
+        Replaces any existing skill that shares a name with an incoming one,
+        then appends the batch — equivalent to add_skill() per item but a single
+        file read and write.
+        """
+        if not new_skills:
+            return
+        names = {s.name for s in new_skills}
+        skills = [s for s in self.load_skills() if s.name not in names]
+        skills.extend(new_skills)
         self._save_skills(skills)
 
     def load_skills(self) -> List[ExperienceSkill]:

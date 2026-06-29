@@ -34,11 +34,13 @@ def _patch_settings(tmp_path, enabled=True, recovery=False, planning=False):
     st.anti_patterns_path = str(tmp_path / "anti.json")
     st.reflection_enabled = False
     st.reflection_model = ""
+    st.reflection_min_steps = 0
     st.experience_auto_extract = False
     st.experience_skill_extract_threshold = 3
     st.recovery_enabled = recovery
     st.recovery_stuck_threshold = 2
     st.planning_enabled = planning  # keep memory/recovery tests on the flat path
+    st.planning_skip_simple = False
     return st
 
 
@@ -231,6 +233,77 @@ def test_auto_extract_runs_after_success(tmp_path):
             MockExtractor.return_value.extract.return_value = ([], [])
             run_task(_Agent(result="done"), "do it")
         MockExtractor.assert_called_once()
+    finally:
+        patch.stopall()
+
+
+class _MultiStepAgent:
+    """Agent that records ``n_steps`` trajectory steps before returning."""
+
+    def __init__(self, n_steps, result="done"):
+        self.n_steps = n_steps
+        self.result = result
+
+    def run(self, task, reset=True):
+        from agent_controller.memory.recorder import get_current_recorder
+        from agent_controller.memory.models import TrajectoryStep
+        rec = get_current_recorder()
+        if rec is not None:
+            for _ in range(self.n_steps):
+                rec.add_step(TrajectoryStep(tool="click", target="btn_1"))
+        return self.result
+
+
+def test_reflection_skipped_for_short_successful_task(tmp_path):
+    # #5: a successful run shorter than reflection_min_steps must not reflect.
+    st = _patch_settings(tmp_path)
+    st.reflection_enabled = True
+    st.reflection_min_steps = 5
+    st.experience_auto_extract = False
+    try:
+        with patch("agent_controller.memory.runner.get_active_window",
+                   return_value=MagicMock(title="App")), \
+             patch("agent_controller.memory.runner.ReflectionEngine") as MockEngine:
+            run_task(_MultiStepAgent(n_steps=2, result="done"), "do it")
+        MockEngine.assert_not_called()
+    finally:
+        patch.stopall()
+
+
+def test_reflection_runs_for_long_successful_task(tmp_path):
+    # #5: a successful run with steps >= reflection_min_steps still reflects.
+    st = _patch_settings(tmp_path)
+    st.reflection_enabled = True
+    st.reflection_min_steps = 3
+    st.experience_auto_extract = False
+    try:
+        with patch("agent_controller.memory.runner.get_active_window",
+                   return_value=MagicMock(title="App")), \
+             patch("agent_controller.memory.runner.ReflectionEngine") as MockEngine:
+            MockEngine.return_value.reflect.return_value = ("经验", ["t"], None)
+            run_task(_MultiStepAgent(n_steps=4, result="done"), "do it")
+        MockEngine.return_value.reflect.assert_called_once()
+    finally:
+        patch.stopall()
+
+
+def test_reflection_runs_on_failure_regardless_of_step_count(tmp_path):
+    # #5: failures always reflect (we want the anti-pattern) even if short.
+    st = _patch_settings(tmp_path)
+    st.reflection_enabled = True
+    st.reflection_min_steps = 99
+    st.experience_auto_extract = False
+    try:
+        with patch("agent_controller.memory.runner.get_active_window",
+                   return_value=MagicMock(title="App")), \
+             patch("agent_controller.memory.runner.ReflectionEngine") as MockEngine:
+            MockEngine.return_value.reflect.return_value = ("失败教训", ["x"], None)
+            agent = _Agent(exc=RuntimeError("boom"))
+            try:
+                run_task(agent, "do it")
+            except RuntimeError:
+                pass
+        MockEngine.return_value.reflect.assert_called_once()
     finally:
         patch.stopall()
 

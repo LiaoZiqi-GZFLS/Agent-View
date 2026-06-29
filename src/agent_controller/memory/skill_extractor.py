@@ -93,5 +93,10 @@ class ExperienceSkillExtractor:
             kwargs["api_key"] = self.api_key
         if self.base_url:
             kwargs["base_url"] = self.base_url
+        # #7: bound the call so a stuck provider can't block skill extraction forever.
+        if settings.llm_timeout:
+            kwargs["timeout"] = settings.llm_timeout
+        if settings.llm_num_retries:
+            kwargs["num_retries"] = settings.llm_num_retries
         resp = completion(**kwargs)
         return resp.choices[0].message.content

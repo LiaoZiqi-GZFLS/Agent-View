@@ -68,3 +68,58 @@ def test_store_recall_filters_zero_overlap_skills(tmp_path):
     ))
     result = store.recall("open calc", limit_skills=2, limit_trajs=3, limit_anti=1)
     assert len(result.skills) == 0
+
+
+def _store(tmp_path):
+    return ExperienceStore(
+        memory_path=str(tmp_path / "m.json"),
+        skills_path=str(tmp_path / "s.json"),
+        anti_patterns_path=str(tmp_path / "a.json"),
+    )
+
+
+def _skill(name, tags):
+    return ExperienceSkill(
+        name=name, when="w", tags=tags, prerequisites=[],
+        steps=[], source_tasks=[], success_count=1,
+    )
+
+
+def test_add_trajectories_batch_merges_and_replaces(tmp_path):
+    # #5: batch trajectory write merges new tasks and last-wins replaces same task.
+    store = _store(tmp_path)
+    store.add_trajectory(_traj("seed"))
+    store.add_trajectories([
+        _traj("a", created_at="2026-06-25T11:00:00"),
+        _traj("seed", created_at="2026-06-25T12:00:00", tags=["new"]),
+    ])
+    loaded = {t.task: t for t in store.load_trajectories()}
+    assert set(loaded) == {"seed", "a"}
+    assert loaded["seed"].tags == ["new"]      # replaced by batch version
+
+
+def test_add_trajectories_empty_is_noop(tmp_path):
+    store = _store(tmp_path)
+    store.add_trajectory(_traj("seed"))
+    store.add_trajectories([])
+    assert [t.task for t in store.load_trajectories()] == ["seed"]
+
+
+def test_add_skills_batch_replaces_by_name(tmp_path):
+    # #5: batch skill write replaces same-named skills, keeps the rest.
+    store = _store(tmp_path)
+    store.add_skill(_skill("Open Calc", ["calc"]))
+    store.add_skills([
+        _skill("Open Calc", ["calc", "v2"]),   # replaces existing
+        _skill("Open Notepad", ["notepad"]),    # new
+    ])
+    by_name = {s.name: s for s in store.load_skills()}
+    assert set(by_name) == {"Open Calc", "Open Notepad"}
+    assert by_name["Open Calc"].tags == ["calc", "v2"]
+
+
+def test_add_skills_empty_is_noop(tmp_path):
+    store = _store(tmp_path)
+    store.add_skill(_skill("Open Calc", ["calc"]))
+    store.add_skills([])
+    assert [s.name for s in store.load_skills()] == ["Open Calc"]

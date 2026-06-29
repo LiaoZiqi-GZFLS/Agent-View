@@ -147,10 +147,19 @@ def set_mcp_manager(manager: McpManager) -> None:
 
 def create_agent() -> CodeAgent:
     """Build the CodeAgent wired with desktop control tools."""
+    # #7: bound every model call (covers the flat path and Worker agent.run) so a
+    # stuck provider can't block a task forever. LiteLLMModel forwards extra
+    # kwargs to litellm.completion.
+    model_kwargs = {}
+    if settings.llm_timeout:
+        model_kwargs["timeout"] = settings.llm_timeout
+    if settings.llm_num_retries:
+        model_kwargs["num_retries"] = settings.llm_num_retries
     model = LiteLLMModel(
         model_id=settings.llm_model,
         api_key=settings.llm_api_key or None,
         api_base=settings.llm_base_url or None,
+        **model_kwargs,
     )
     tools = [
         RecallTool(),

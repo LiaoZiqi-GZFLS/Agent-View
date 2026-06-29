@@ -39,6 +39,25 @@ class MemoryStore:
             entries = entries[-_MAX_ENTRIES:]                      # keep newest
         self._save(entries)
 
+    def add_many(self, trajs: List[Trajectory]) -> None:
+        """Add/replace several trajectories in a single load+save.
+
+        Same semantics as calling add() once per trajectory (same-task replace,
+        newest kept, bounded to _MAX_ENTRIES) but one file read and one write
+        regardless of count — avoids the O(n) full-file rewrites #5 flagged when
+        persisting a batch of tapped trajectories. Within the batch, the last
+        trajectory for a given task wins.
+        """
+        if not trajs:
+            return
+        by_task = {t.task: t for t in self.load()}
+        for traj in trajs:
+            by_task[traj.task] = traj
+        entries = sorted(by_task.values(), key=lambda t: t.created_at)
+        if len(entries) > _MAX_ENTRIES:
+            entries = entries[-_MAX_ENTRIES:]
+        self._save(entries)
+
     def recent(self, limit: int) -> List[Trajectory]:
         entries = self.load()
         entries.sort(key=lambda t: t.created_at, reverse=True)     # newest first

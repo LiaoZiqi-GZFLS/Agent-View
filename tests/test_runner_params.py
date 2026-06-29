@@ -47,6 +47,7 @@ def test_planning_false_forces_flat_even_when_settings_enable_it(monkeypatch):
 def test_default_planning_still_routes_to_orchestrator(monkeypatch):
     _all_off(monkeypatch)
     monkeypatch.setattr(runner.settings, "planning_enabled", True)
+    monkeypatch.setattr(runner.settings, "planning_skip_simple", False)
 
     class FakeOrch:
         def __init__(self, agent):

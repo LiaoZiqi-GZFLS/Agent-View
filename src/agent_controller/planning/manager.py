@@ -86,6 +86,11 @@ class Manager:
         kwargs = {}
         if temperature is not None:
             kwargs["temperature"] = temperature
+        # #7: bound the call so a stuck provider can't block planning forever.
+        if settings.llm_timeout:
+            kwargs["timeout"] = settings.llm_timeout
+        if settings.llm_num_retries:
+            kwargs["num_retries"] = settings.llm_num_retries
         resp = litellm.completion(
             model=self.model,
             api_key=self.api_key or None,

@@ -54,12 +54,33 @@ class Orchestrator:
         self.worker = worker or Worker(agent)
         self._perceive = perceive or _safe_perceive
         self._capture = capture or _safe_capture
+        # Set by run(): True = task truly completed, False = failed/aborted/degraded.
+        # run_task reads this to set Trajectory.success correctly (a "max failures"
+        # or "max subtasks" termination is a real failure, not a success).
+        self.succeeded: Optional[bool] = None
+        # Flips to True once a Worker has begun executing a subtask, i.e. desktop
+        # side effects may already exist. Gates the exception fallback below.
+        self._acted: bool = False
 
     def run(self, task: str) -> str:
+        self.succeeded = None
+        self._acted = False
         try:
             return self._run(task)
         except Exception:  # noqa: BLE001 - a planning bug must never break the task
-            logger.warning("Orchestrator failed; falling back to flat run", exc_info=True)
+            self.succeeded = False
+            if self._acted:
+                # A Worker already executed at least one subtask, so re-running the
+                # whole task via agent.run would duplicate irreversible side effects
+                # (re-click "send", re-create files). Report the interruption instead.
+                logger.warning(
+                    "Orchestrator failed after actions executed; not re-running to avoid duplicate side effects",
+                    exc_info=True,
+                )
+                return f"任务「{task}」规划执行中断（已执行部分动作，未自动重跑以避免重复操作）。"
+            logger.warning(
+                "Orchestrator failed before any action; falling back to flat run", exc_info=True
+            )
             return self.agent.run(task)
 
     def _run(self, task: str) -> str:
@@ -74,9 +95,10 @@ class Orchestrator:
             guard += 1
             sub = plan.next_pending()
             if sub is None:
-                return self._final(task, completed, "all subtasks done")
+                return self._final(task, completed, "all subtasks done", success=True)
 
             before = self._capture()
+            self._acted = True  # a Worker is about to act → side effects possible
             outcome = self.worker.run(sub, sub.context)
             after = self._capture()
             outcome.observation_changed = classify_change(before, after) == "changed"
@@ -85,7 +107,7 @@ class Orchestrator:
                 sub.status = "failed"
                 failures += 1
                 if failures >= settings.planning_max_failures:
-                    return self._final(task, completed, "max failures reached")
+                    return self._final(task, completed, "max failures reached", success=False)
             else:
                 sub.status = "done"
                 sub.done = True
@@ -98,8 +120,9 @@ class Orchestrator:
                 )
             # else: keep the plan; next_pending advances since sub is no longer pending.
 
-        return self._final(task, completed, "max subtasks reached")
+        return self._final(task, completed, "max subtasks reached", success=False)
 
-    def _final(self, task: str, completed: List[Subtask], reason: str) -> str:
+    def _final(self, task: str, completed: List[Subtask], reason: str, success: bool) -> str:
+        self.succeeded = success
         done = "；".join(s.goal for s in completed) or "（无）"
         return f"任务「{task}」结束（{reason}）。已完成子任务：{done}"

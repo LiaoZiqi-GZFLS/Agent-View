@@ -67,3 +67,51 @@ def test_cap_evicts_oldest(tmp_path):
     tasks = {t.task for t in loaded}
     assert "task-0000" not in tasks          # oldest evicted
     assert f"task-{_MAX_ENTRIES + 4:04d}" in tasks  # newest kept
+
+
+def test_add_many_single_write_merges_batch(tmp_path):
+    p = str(tmp_path / "mem.json")
+    store = MemoryStore(p)
+    store.add(_traj("seed", "2026-06-21T09:00:00"))
+    store.add_many([
+        _traj("a", "2026-06-21T10:00:00"),
+        _traj("b", "2026-06-21T11:00:00"),
+    ])
+    tasks = sorted(t.task for t in store.load())
+    assert tasks == ["a", "b", "seed"]
+
+
+def test_add_many_replaces_same_task_last_wins(tmp_path):
+    p = str(tmp_path / "mem.json")
+    store = MemoryStore(p)
+    store.add(_traj("dup", "2026-06-21T10:00:00", app="old"))
+    store.add_many([
+        _traj("dup", "2026-06-21T11:00:00", app="mid"),
+        _traj("dup", "2026-06-21T12:00:00", app="new"),
+    ])
+    loaded = store.load()
+    assert len(loaded) == 1
+    assert loaded[0].app == "new"          # last in batch wins, prior replaced
+
+
+def test_add_many_empty_is_noop(tmp_path):
+    p = str(tmp_path / "mem.json")
+    store = MemoryStore(p)
+    store.add_many([])
+    assert not Path(p).exists()            # nothing written
+
+
+def test_add_many_respects_cap(tmp_path):
+    p = str(tmp_path / "mem.json")
+    store = MemoryStore(p)
+    batch = [
+        _traj(f"task-{i:04d}", f"2026-06-21T00:{i // 60:02d}:{i % 60:02d}")
+        for i in range(_MAX_ENTRIES + 5)
+    ]
+    store.add_many(batch)
+    loaded = store.load()
+    assert len(loaded) == _MAX_ENTRIES
+    tasks = {t.task for t in loaded}
+    assert "task-0000" not in tasks
+    assert f"task-{_MAX_ENTRIES + 4:04d}" in tasks
+
