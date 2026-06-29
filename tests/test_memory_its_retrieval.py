@@ -78,10 +78,17 @@ def test_empty_corpus_returns_empty():
     assert eng.score_all("打开计算器") == []
 
 
-def test_empty_query_does_not_raise():
-    eng = _fit(["打开计算器"])
-    scores = eng.score_all("")
-    assert len(scores) == 1 and 0.0 <= scores[0] <= 1.0
+def test_empty_query_scores_zero():
+    # A query with no usable terms must carry zero relevance, so callers'
+    # `score > 0` filter trims it (restores "blank task recalls nothing").
+    eng = _fit(["打开计算器", "关闭窗口"])
+    assert eng.score_all("") == [0.0, 0.0]
+
+
+def test_stopword_only_query_scores_zero():
+    # Only stopwords / sub-min-length tokens → empty token set → all-zero.
+    eng = _fit(["打开计算器", "关闭窗口"])
+    assert eng.score_all("the a 1") == [0.0, 0.0]
 
 
 def test_search_returns_sorted_top_k():
@@ -97,3 +104,13 @@ def test_alternative_method_query_likelihood_runs():
     )
     scores = eng.score_all("打开计算器")
     assert len(scores) == 2  # unbounded values, just must compute
+
+
+def test_query_likelihood_oov_with_zero_mu_does_not_raise():
+    # All-empty corpus → mu == 0; an OOV term has zero mass, so a naive
+    # math.log would raise. _safe_log floors it to -inf instead.
+    eng = InformationTheoreticRetrieval(scoring_method="query_likelihood").fit(
+        ["", ""]
+    )
+    scores = eng.score_all("xyz")
+    assert len(scores) == 2 and all(s == float("-inf") for s in scores)
