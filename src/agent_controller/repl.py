@@ -21,9 +21,12 @@ class DispatchResult:
 class ChatSession:
     """Holds REPL state and routes one input line to a meta-command or task."""
 
-    def __init__(self, agent, run_task: Callable = _default_run_task):
+    def __init__(self, agent, run_task: Callable = _default_run_task,
+                 on_step: Callable | None = None, fresh: bool = False):
         self._agent = agent
         self._run_task = run_task
+        self._on_step = on_step
+        self._fresh = fresh
         self._reset_next = True  # first turn starts fresh
 
     def dispatch(self, line: str) -> DispatchResult:
@@ -49,9 +52,11 @@ class ChatSession:
         return result.output if result.success else f"Error: {result.output}"
 
     def _run_turn(self, task: str) -> str:
+        reset = True if self._fresh else self._reset_next
         try:
             result = self._run_task(
-                self._agent, task, reset=self._reset_next, planning=False
+                self._agent, task, reset=reset, planning=False,
+                on_step=self._on_step,
             )
         except Exception as exc:  # noqa: BLE001 - a failed turn must not kill the session
             return f"⚠ 任务执行出错：{exc}"

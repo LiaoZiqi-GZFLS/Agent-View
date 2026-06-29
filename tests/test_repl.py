@@ -9,8 +9,8 @@ class FakeAgent:
 def make_session(run_task=None):
     calls = []
 
-    def default_rt(agent, task, *, reset, planning):
-        calls.append({"task": task, "reset": reset, "planning": planning})
+    def default_rt(agent, task, *, reset, planning, on_step=None):
+        calls.append({"task": task, "reset": reset, "planning": planning, "on_step": on_step})
         return f"ran:{task}"
 
     session = ChatSession(FakeAgent(), run_task=run_task or default_rt)
@@ -75,6 +75,44 @@ def test_skill_exception_does_not_kill_session(monkeypatch):
     assert calls == []
 
 
+def test_fresh_mode_resets_every_turn():
+    session, calls = make_session()
+    session._fresh = True  # set directly; constructor wiring covered below
+    session.dispatch("一")
+    session.dispatch("二")
+    session.dispatch("三")
+    assert [c["reset"] for c in calls] == [True, True, True]
+
+
+def test_fresh_flag_via_constructor():
+    from agent_controller.repl import ChatSession
+
+    calls = []
+
+    def rt(agent, task, *, reset, planning, on_step=None):
+        calls.append({"reset": reset})
+        return "ok"
+
+    session = ChatSession(object(), run_task=rt, fresh=True)
+    session.dispatch("一")
+    session.dispatch("二")
+    assert [c["reset"] for c in calls] == [True, True]
+
+
+def test_on_step_is_forwarded_to_run_task():
+    from agent_controller.repl import ChatSession
+
+    seen = {}
+    sentinel = lambda step: None
+
+    def rt(agent, task, *, reset, planning, on_step=None):
+        seen["on_step"] = on_step
+        return "ok"
+
+    session = ChatSession(object(), run_task=rt, on_step=sentinel)
+    session.dispatch("做点事")
+    assert seen["on_step"] is sentinel
+
 
 def test_task_dispatch_first_turn_resets_then_continues():
     session, calls = make_session()
@@ -82,8 +120,8 @@ def test_task_dispatch_first_turn_resets_then_continues():
     assert out1.output == "ran:打开计算器"
     out2 = session.dispatch("再点等号")
     assert out2.output == "ran:再点等号"
-    assert calls[0] == {"task": "打开计算器", "reset": True, "planning": False}
-    assert calls[1] == {"task": "再点等号", "reset": False, "planning": False}
+    assert calls[0] == {"task": "打开计算器", "reset": True, "planning": False, "on_step": None}
+    assert calls[1] == {"task": "再点等号", "reset": False, "planning": False, "on_step": None}
 
 
 def test_reset_command_restarts_context_next_turn():
@@ -96,7 +134,7 @@ def test_reset_command_restarts_context_next_turn():
 
 
 def test_failed_turn_does_not_kill_session_or_flip_reset():
-    def boom(agent, task, *, reset, planning):
+    def boom(agent, task, *, reset, planning, on_step=None):
         raise RuntimeError("kaboom")
 
     session, _ = make_session(run_task=boom)
