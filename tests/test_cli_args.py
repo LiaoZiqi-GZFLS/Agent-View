@@ -20,3 +20,21 @@ def test_known_subcommand_unchanged():
 
 def test_flag_first_unchanged():
     assert _resolve_raw_args(["--help"], KNOWN) == ["--help"]
+
+
+def test_build_parser_chat_fresh_flag():
+    from agent_controller.cli import build_parser
+
+    parser = build_parser()
+    args = parser.parse_args(["chat", "--fresh"])
+    assert args.command == "chat"
+    assert args.fresh is True
+
+
+def test_build_parser_chat_without_fresh_defaults_false():
+    from agent_controller.cli import build_parser
+
+    parser = build_parser()
+    args = parser.parse_args(["chat"])
+    assert args.command == "chat"
+    assert args.fresh is False

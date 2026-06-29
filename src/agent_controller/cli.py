@@ -213,7 +213,7 @@ async def _run(task: str) -> None:
         await manager.stop()
 
 
-async def _run_chat() -> None:
+async def _run_chat(fresh: bool = False) -> None:
     """Interactive REPL: persistent process with continuous conversational memory.
 
     Starts MCP + agent + perception warmup once, then loops reading lines and
@@ -229,7 +229,7 @@ async def _run_chat() -> None:
     try:
         agent = create_agent()
         warmup_perception()
-        session = ChatSession(agent)
+        session = ChatSession(agent, fresh=fresh)
         print(
             "交互模式已启动。输入任务回车执行；"
             "exit/quit 退出，:reset 清空会话记忆，:context/:compact 查看/压缩。"
@@ -297,8 +297,8 @@ def _resolve_raw_args(raw_args: list[str], known_commands: set[str]) -> list[str
     return raw_args
 
 
-def main() -> int:
-    configure_stdio_utf8()
+def build_parser() -> argparse.ArgumentParser:
+    """Construct the CLI argument parser (extracted so arg routing is testable)."""
     parser = argparse.ArgumentParser(description="Agent Controller CLI")
     subparsers = parser.add_subparsers(dest="command", help="Available commands")
 
@@ -322,7 +322,19 @@ def main() -> int:
     context_parser = subparsers.add_parser("context", help="Show current context usage")
     context_parser.set_defaults(handler=_run_context)
 
-    subparsers.add_parser("chat", help="Start an interactive REPL session")
+    chat_parser = subparsers.add_parser("chat", help="Start an interactive REPL session")
+    chat_parser.add_argument(
+        "--fresh",
+        action="store_true",
+        help="每轮都重置 agent 上下文（不跨轮保留对话记忆）",
+    )
+
+    return parser
+
+
+def main() -> int:
+    configure_stdio_utf8()
+    parser = build_parser()
 
     known_commands = {"run", "init", "compact", "context", "chat"}
     raw_args = _resolve_raw_args(sys.argv[1:], known_commands)
@@ -332,7 +344,7 @@ def main() -> int:
     set_confirmer(default_confirmer)
 
     if args.command == "chat":
-        asyncio.run(_run_chat())
+        asyncio.run(_run_chat(fresh=getattr(args, "fresh", False)))
         return 0
 
     if args.command == "run":
