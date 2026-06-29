@@ -213,27 +213,101 @@ async def _run(task: str) -> None:
         await manager.stop()
 
 
+def _getch() -> str:
+    """Read one raw character from the terminal (cross-platform, blocking).
+
+    Windows uses msvcrt.getwch (returns Ctrl-C as '\\x03', no SIGINT). POSIX
+    puts the tty in raw mode for a single read. Raises on no real terminal —
+    callers treat that as "resume".
+    """
+    try:
+        import msvcrt  # Windows
+        return msvcrt.getwch()
+    except ImportError:
+        import sys
+        import termios
+        import tty
+
+        fd = sys.stdin.fileno()
+        old = termios.tcgetattr(fd)
+        try:
+            tty.setraw(fd)
+            return sys.stdin.read(1)
+        finally:
+            termios.tcsetattr(fd, termios.TCSADRAIN, old)
+
+
+def _pause_menu():
+    """Blocking raw-char menu shown when a task is paused mid-run.
+
+    Returns a PauseAction. Loops on unrecognized keys. Best-effort: if raw input
+    is unavailable, default to RESUME so the task keeps going rather than hangs.
+    """
+    from agent_controller.repl_controls import PauseAction, decide_pause_action
+
+    print("\n⏸  已暂停。Esc=继续  a/Enter=中止任务回到提示符  Ctrl-C=退出")
+    while True:
+        try:
+            ch = _getch()
+        except Exception:  # noqa: BLE001 - no real terminal → keep running
+            return PauseAction.RESUME
+        action = decide_pause_action(ch)
+        if action is not None:
+            return action
+
+
+def _banner(fresh: bool) -> str:
+    """Startup banner; notes fresh mode when active."""
+    base = (
+        "交互模式已启动。输入任务回车执行；"
+        "exit/quit 退出，:reset 清空会话记忆，:context/:compact 查看/压缩。"
+        "任务执行中按 Ctrl-C 可暂停。"
+    )
+    return base + "（--fresh：每轮重置）" if fresh else base
+
+
 async def _run_chat(fresh: bool = False) -> None:
-    """Interactive REPL: persistent process with continuous conversational memory.
+    """Interactive REPL with per-step progress and Ctrl-C pause/resume.
 
     Starts MCP + agent + perception warmup once, then loops reading lines and
-    dispatching them through a ChatSession. Ctrl-C needs two consecutive presses
-    at an empty prompt to exit (avoids accidental exit); Ctrl-C during a running
-    task interrupts that task and returns to the prompt; Ctrl-D (EOF) exits.
+    dispatching them through a ChatSession. Each agent step prints a progress
+    line. Ctrl-C while a task runs requests a pause at the next step boundary,
+    then shows a menu (Esc=resume, a/Enter=abort to prompt, Ctrl-C=quit). Ctrl-C
+    at an empty prompt needs two presses to exit; Ctrl-D (EOF) exits.
     """
+    import signal
     from agent_controller.perception import warmup_perception
     from agent_controller.repl import ChatSession
+    from agent_controller.repl_controls import format_step, apply_pause_action
+
+    state = {"in_task": False, "pause": False}
+
+    def _sigint(signum, frame):
+        if state["in_task"]:
+            state["pause"] = True          # pause at next step boundary
+        else:
+            raise KeyboardInterrupt        # at prompt → arm/exit machine below
+
+    def on_step(step) -> None:
+        try:
+            print(format_step(step))
+        except Exception:  # noqa: BLE001 - progress is best-effort
+            pass
+        if not state["pause"]:
+            return
+        state["pause"] = False
+        action = _pause_menu()
+        apply_pause_action(action)         # RESUME→return, ABORT→ChatAbort, QUIT→KeyboardInterrupt
 
     manager = get_mcp_manager()
     await manager.start()
+    old_handler = signal.getsignal(signal.SIGINT)
+    signal.signal(signal.SIGINT, _sigint)
     try:
         agent = create_agent()
         warmup_perception()
-        session = ChatSession(agent, fresh=fresh)
-        print(
-            "交互模式已启动。输入任务回车执行；"
-            "exit/quit 退出，:reset 清空会话记忆，:context/:compact 查看/压缩。"
-        )
+        session = ChatSession(agent, on_step=on_step, fresh=fresh)
+        print(_banner(fresh))
         interrupt_armed = False
         while True:
             try:
@@ -249,16 +323,20 @@ async def _run_chat(fresh: bool = False) -> None:
                 print("\n再按一次 Ctrl-C 退出")
                 continue
             interrupt_armed = False
+            state["in_task"] = True
             try:
                 result = session.dispatch(line)
             except KeyboardInterrupt:
-                print("\n⚠ 已中断当前任务")
-                continue
+                print("\n⚠ 已退出")
+                break
+            finally:
+                state["in_task"] = False
             if result.output:
                 print(result.output)
             if result.should_exit:
                 break
     finally:
+        signal.signal(signal.SIGINT, old_handler)
         await manager.stop()
 
 
