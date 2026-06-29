@@ -50,7 +50,7 @@ def test_memory_defaults():
     assert s.memory_enabled is True
     assert s.memory_path == "memory/trajectories.json"
     assert s.memory_recall_limit == 5
-    assert s.memory_recall_strategy == "similarity"
+    assert s.memory_recall_strategy == "info_theoretic"
 
 
 def test_recovery_defaults():
