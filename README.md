@@ -50,8 +50,10 @@ python examples/calculator_example.py
 python -m agent_controller.cli "打开计算器，计算 1 + 1"
 
 # 交互模式（REPL，进程常驻，同一会话内连续对话记忆）
-python -m agent_controller.cli chat      # 或不带参数直接 python -m agent_controller.cli
+python -m agent_controller.cli chat          # 或不带参数直接 python -m agent_controller.cli
+python -m agent_controller.cli chat --fresh  # 每轮重置上下文，不跨轮保留对话记忆
 # REPL 内：exit/quit 退出（空提示符下连按两次 Ctrl-C 亦可），:reset 清空会话记忆，:context/:compact 查看/压缩
+# 任务执行时每步打印 Step N · 动作摘要；执行中按 Ctrl-C 在下一步边界暂停（Esc 继续 / a / Enter 中止回到提示符 / 再按 Ctrl-C 退出）
 ```
 
 ## 技术栈
