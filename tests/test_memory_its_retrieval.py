@@ -25,3 +25,75 @@ def test_tokenize_drops_short_ascii_and_stopwords():
 
 def test_tokenize_non_string_returns_empty():
     assert tokenize(None) == []
+
+
+from agent_controller.memory.its_retrieval import InformationTheoreticRetrieval
+
+
+def _fit(docs):
+    return InformationTheoreticRetrieval().fit(docs)
+
+
+def test_score_all_in_unit_interval():
+    eng = _fit(["打开计算器算 1+1", "打开浏览器搜天气", "关闭记事本"])
+    scores = eng.score_all("打开计算器")
+    assert len(scores) == 3
+    assert all(0.0 <= s <= 1.0 for s in scores)
+
+
+def test_identical_text_scores_high():
+    eng = _fit(["打开计算器算 99+99", "完全无关的内容文本"])
+    scores = eng.score_all("打开计算器算 99+99")
+    assert scores[0] > 0.9
+    assert scores[0] > scores[1]
+
+
+def test_disjoint_text_scores_lower_than_overlap():
+    eng = _fit(["打开计算器算账", "晴天去公园散步"])
+    scores = eng.score_all("打开计算器")
+    assert scores[0] > scores[1]
+
+
+def test_common_term_downweighted():
+    # "打开" is everywhere in the corpus → background-suppressed; the
+    # discriminative "计算器" should make A outrank B.
+    corpus = [
+        "打开计算器算 1+1",      # A — shares 计算器 with query
+        "打开浏览器搜天气",       # B — shares only 打开
+        "打开记事本写字",
+        "打开画图工具",
+    ]
+    eng = _fit(corpus)
+    scores = eng.score_all("打开计算器")
+    assert scores[0] > scores[1]
+
+
+def test_score_all_aligns_with_fit_order():
+    eng = _fit(["aaa bbb", "ccc ddd", "eee fff"])
+    assert len(eng.score_all("aaa")) == 3
+
+
+def test_empty_corpus_returns_empty():
+    eng = InformationTheoreticRetrieval().fit([])
+    assert eng.score_all("打开计算器") == []
+
+
+def test_empty_query_does_not_raise():
+    eng = _fit(["打开计算器"])
+    scores = eng.score_all("")
+    assert len(scores) == 1 and 0.0 <= scores[0] <= 1.0
+
+
+def test_search_returns_sorted_top_k():
+    eng = _fit(["打开计算器算账", "晴天去公园散步", "打开计算器加法"])
+    top = eng.search("打开计算器", top_k=2)
+    assert len(top) == 2
+    assert top[0][1] >= top[1][1]
+
+
+def test_alternative_method_query_likelihood_runs():
+    eng = InformationTheoreticRetrieval(scoring_method="query_likelihood").fit(
+        ["打开计算器", "关闭窗口"]
+    )
+    scores = eng.score_all("打开计算器")
+    assert len(scores) == 2  # unbounded values, just must compute
