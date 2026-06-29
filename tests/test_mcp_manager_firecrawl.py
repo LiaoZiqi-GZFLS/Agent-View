@@ -9,6 +9,7 @@ def _disable_other_servers(st):
     st.mcp_playwright_enabled = False
     st.mcp_uia_enabled = False
     st.mcp_context7_enabled = False
+    st.mcp_duckduckgo_enabled = False
 
 
 def test_firecrawl_started_with_key_and_env():

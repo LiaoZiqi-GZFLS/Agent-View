@@ -165,6 +165,7 @@ class Settings(BaseSettings):
     mcp_firecrawl_enabled: bool = False
     firecrawl_api_key: str = ""
     firecrawl_api_url: str = ""
+    mcp_duckduckgo_enabled: bool = True
 
     # Logging
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"

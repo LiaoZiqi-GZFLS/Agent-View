@@ -33,6 +33,11 @@ class McpManager:
                 "context7",
                 [sys.executable, "-m", "agent_controller.mcp.servers.context7_server"],
             )
+        if settings.mcp_duckduckgo_enabled:
+            await self._start_server(
+                "duckduckgo",
+                [sys.executable, "-m", "agent_controller.mcp.servers.duckduckgo_server"],
+            )
         if settings.mcp_firecrawl_enabled and (
             settings.firecrawl_api_key or settings.firecrawl_api_url
         ):
