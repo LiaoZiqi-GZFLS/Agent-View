@@ -123,7 +123,10 @@ class ExperienceStore:
                 return eng.score_all(query)
             except Exception:  # noqa: BLE001 - never let recall break the task
                 pass
-        return [task_similarity(query, t) for t in texts]
+        try:
+            return [task_similarity(query, t) for t in texts]
+        except Exception:  # noqa: BLE001 - recall must never raise to the caller
+            return [0.0] * len(texts)
 
     def _ranked_skills(
         self, task: str, query_tags: List[str], strategy: str = "similarity"

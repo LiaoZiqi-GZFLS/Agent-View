@@ -153,3 +153,34 @@ def test_similarity_strategy_unchanged(tmp_path):
     store.add_trajectory(Trajectory(task="打开计算器算 1+1", created_at="2026-06-25T10:01:00"))
     result = store.recall("打开计算器", limit_trajs=2, strategy="similarity")
     assert result.trajectories[0].task == "打开计算器算 1+1"
+
+
+def test_info_theoretic_recall_uses_engine_scores(tmp_path, monkeypatch):
+    # "aaa" is added FIRST (older created_at) and shares no tokens with the
+    # query, so under the Jaccard fallback or recency tie-break it would NOT
+    # rank first. A spy engine forces it to the top, proving the engine path
+    # (not the fallback) drove the ranking.
+    store = _store(tmp_path)
+    store.add_trajectory(Trajectory(task="aaa", created_at="2026-06-25T10:00:00"))
+    store.add_trajectory(Trajectory(task="bbb", created_at="2026-06-25T10:01:00"))
+
+    calls = {"n": 0}
+
+    class SpyEngine:
+        def __init__(self, *a, **k):
+            self._texts = []
+
+        def fit(self, texts):
+            self._texts = list(texts)
+            return self
+
+        def score_all(self, query):
+            calls["n"] += 1
+            return [0.9 if t == "aaa" else 0.1 for t in self._texts]
+
+    monkeypatch.setattr(
+        "agent_controller.memory.experience.InformationTheoreticRetrieval", SpyEngine
+    )
+    result = store.recall("zzz unrelated query", limit_trajs=2, strategy="info_theoretic")
+    assert calls["n"] >= 1  # engine path was actually exercised
+    assert result.trajectories[0].task == "aaa"  # engine score drove order
