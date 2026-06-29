@@ -162,6 +162,9 @@ class Settings(BaseSettings):
     mcp_uia_enabled: bool = True
     mcp_context7_enabled: bool = True
     mcp_host_enabled: bool = False
+    mcp_firecrawl_enabled: bool = False
+    firecrawl_api_key: str = ""
+    firecrawl_api_url: str = ""
 
     # Logging
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"

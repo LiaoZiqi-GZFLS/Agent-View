@@ -43,7 +43,9 @@ class McpClient:
                 try:
                     if op == "connect":
                         cmd = args["cmd"]
-                        params = StdioServerParameters(command=cmd[0], args=cmd[1:])
+                        params = StdioServerParameters(
+                            command=cmd[0], args=cmd[1:], env=args.get("env")
+                        )
                         streams = await exit_stack.enter_async_context(stdio_client(params))
                         read, write = streams
                         self.session = await exit_stack.enter_async_context(
@@ -77,8 +79,8 @@ class McpClient:
         self._loop.call_soon_threadsafe(self._queue.put_nowait, (future, op, args))
         return future
 
-    async def connect(self, cmd: List[str]) -> None:
-        await asyncio.wrap_future(self._submit("connect", {"cmd": cmd}))
+    async def connect(self, cmd: List[str], env: Optional[Dict[str, str]] = None) -> None:
+        await asyncio.wrap_future(self._submit("connect", {"cmd": cmd, "env": env}))
 
     def call_tool_sync(self, tool_name: str, args: Dict[str, Any]) -> Dict[str, Any]:
         """Call a tool synchronously from any thread/event-loop context."""

@@ -1,6 +1,7 @@
 """Lifecycle manager for built-in MCP servers."""
 import asyncio
 import logging
+import os
 import sys
 from typing import Dict, Optional
 
@@ -32,11 +33,24 @@ class McpManager:
                 "context7",
                 [sys.executable, "-m", "agent_controller.mcp.servers.context7_server"],
             )
+        if settings.mcp_firecrawl_enabled and (
+            settings.firecrawl_api_key or settings.firecrawl_api_url
+        ):
+            env = dict(os.environ)
+            if settings.firecrawl_api_key:
+                env["FIRECRAWL_API_KEY"] = settings.firecrawl_api_key
+            if settings.firecrawl_api_url:
+                env["FIRECRAWL_API_URL"] = settings.firecrawl_api_url
+            if sys.platform == "win32":
+                cmd = ["cmd", "/c", "npx", "-y", "firecrawl-mcp"]
+            else:
+                cmd = ["npx", "-y", "firecrawl-mcp"]
+            await self._start_server("firecrawl", cmd, env)
 
-    async def _start_server(self, name: str, cmd: list) -> None:
+    async def _start_server(self, name: str, cmd: list, env: Optional[dict] = None) -> None:
         client = McpClient(name)
         try:
-            await client.connect(cmd)
+            await client.connect(cmd, env)
             self._servers[name] = client
             logger.info("MCP server '%s' started", name)
         except Exception as exc:  # noqa: BLE001
