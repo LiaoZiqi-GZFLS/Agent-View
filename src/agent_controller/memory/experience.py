@@ -15,6 +15,7 @@ from agent_controller.memory.models import (
     ExperienceSkill,
     Trajectory,
 )
+from agent_controller.memory.its_retrieval import InformationTheoreticRetrieval
 from agent_controller.memory.similarity import tag_overlap_score, task_similarity
 from agent_controller.memory.store import MemoryStore
 
@@ -104,20 +105,33 @@ class ExperienceStore:
         """
         query_tags = context.split() if context else []
 
-        skills = self._ranked_skills(task, query_tags)[:limit_skills]
+        skills = self._ranked_skills(task, query_tags, strategy)[:limit_skills]
         if strategy == "recent":
             trajs = self.recent_trajectories(limit_trajs)
         else:
-            trajs = self._ranked_trajectories(task)[:limit_trajs]
-        anti = self._ranked_anti_patterns(task, query_tags)[:limit_anti]
+            trajs = self._ranked_trajectories(task, strategy)[:limit_trajs]
+        anti = self._ranked_anti_patterns(task, query_tags, strategy)[:limit_anti]
 
         return ExperienceRecallResult(skills=skills, trajectories=trajs, anti_patterns=anti)
 
-    def _ranked_skills(self, task: str, query_tags: List[str]) -> List[ExperienceSkill]:
+    def _text_scores(self, query: str, texts: List[str], strategy: str) -> List[float]:
+        """Per-text relevance in [0,1]; best-effort with Jaccard fallback."""
+        if strategy == "info_theoretic" and texts:
+            try:
+                eng = InformationTheoreticRetrieval(scoring_method="source_mi")
+                eng.fit(texts)
+                return eng.score_all(query)
+            except Exception:  # noqa: BLE001 - never let recall break the task
+                pass
+        return [task_similarity(query, t) for t in texts]
+
+    def _ranked_skills(
+        self, task: str, query_tags: List[str], strategy: str = "similarity"
+    ) -> List[ExperienceSkill]:
         entries = self.load_skills()
+        text_scores = self._text_scores(task, [s.when for s in entries], strategy)
         scored = []
-        for skill in entries:
-            text_score = task_similarity(task, skill.when)
+        for skill, text_score in zip(entries, text_scores):
             tag_score = tag_overlap_score(query_tags, skill.tags)
             score = max(text_score, tag_score)
             if score > 0.0:
@@ -125,27 +139,23 @@ class ExperienceStore:
         scored.sort(key=lambda item: (item[0], item[1].updated_at), reverse=True)
         return [skill for _score, skill in scored]
 
-    def _ranked_trajectories(self, task: str) -> List[Trajectory]:
+    def _ranked_trajectories(
+        self, task: str, strategy: str = "similarity"
+    ) -> List[Trajectory]:
         entries = self.load_trajectories()
-        scored = []
-        for traj in entries:
-            try:
-                score = task_similarity(task, traj.task)
-            except Exception:  # noqa: BLE001
-                continue
-            if score > 0.0:
-                scored.append((score, traj))
+        scores = self._text_scores(task, [t.task for t in entries], strategy)
+        scored = [(s, t) for s, t in zip(scores, entries) if s > 0.0]
         scored.sort(key=lambda item: (item[0], item[1].created_at), reverse=True)
         return [traj for _score, traj in scored]
 
-    def _ranked_anti_patterns(self, task: str, query_tags: List[str]) -> List[AntiPattern]:
+    def _ranked_anti_patterns(
+        self, task: str, query_tags: List[str], strategy: str = "similarity"
+    ) -> List[AntiPattern]:
         entries = self.load_anti_patterns()
+        texts = [f"{ap.symptom} {ap.workaround}" for ap in entries]
+        text_scores = self._text_scores(task, texts, strategy)
         scored = []
-        for ap in entries:
-            text_score = max(
-                task_similarity(task, ap.symptom),
-                task_similarity(task, ap.workaround),
-            )
+        for ap, text_score in zip(entries, text_scores):
             tag_score = tag_overlap_score(query_tags, ap.tags)
             score = max(text_score, tag_score)
             if score > 0.0:

@@ -123,3 +123,33 @@ def test_add_skills_empty_is_noop(tmp_path):
     store.add_skill(_skill("Open Calc", ["calc"]))
     store.add_skills([])
     assert [s.name for s in store.load_skills()] == ["Open Calc"]
+
+
+def test_info_theoretic_recall_ranks_relevant_trajectory_first(tmp_path):
+    store = _store(tmp_path)
+    store.add_trajectory(Trajectory(task="打开浏览器搜天气", created_at="2026-06-25T10:00:00"))
+    store.add_trajectory(Trajectory(task="打开计算器算 1+1", created_at="2026-06-25T10:01:00"))
+    result = store.recall("打开计算器", limit_trajs=2, strategy="info_theoretic")
+    assert result.trajectories[0].task == "打开计算器算 1+1"
+
+
+def test_info_theoretic_recall_falls_back_on_engine_error(tmp_path, monkeypatch):
+    store = _store(tmp_path)
+    store.add_trajectory(Trajectory(task="打开计算器算 1+1", created_at="2026-06-25T10:01:00"))
+
+    def boom(*a, **k):
+        raise RuntimeError("engine down")
+
+    monkeypatch.setattr(
+        "agent_controller.memory.experience.InformationTheoreticRetrieval", boom
+    )
+    # Must not raise; degrades to Jaccard scoring and still returns the match.
+    result = store.recall("打开计算器", limit_trajs=2, strategy="info_theoretic")
+    assert result.trajectories[0].task == "打开计算器算 1+1"
+
+
+def test_similarity_strategy_unchanged(tmp_path):
+    store = _store(tmp_path)
+    store.add_trajectory(Trajectory(task="打开计算器算 1+1", created_at="2026-06-25T10:01:00"))
+    result = store.recall("打开计算器", limit_trajs=2, strategy="similarity")
+    assert result.trajectories[0].task == "打开计算器算 1+1"
