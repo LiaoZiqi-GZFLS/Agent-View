@@ -68,6 +68,21 @@ class Settings(BaseSettings):
     # Best-effort: no usable foreground window => full-screen OCR (the fallback).
     perception_ocr_active_window_only: bool = True
 
+    # OpenCV screenshot preprocessing: cap tall screenshots to 1080p height and
+    # apply light denoising before detector / OCR. Master switch; when False the
+    # pipeline is byte-for-byte the previous behavior.
+    perception_preprocess_enabled: bool = True
+
+    # Maximum screenshot height in pixels. Images taller than this are uniformly
+    # scaled down so height == max_height, preserving aspect. <= 0 disables only
+    # the resize (denoising still runs if the master switch is on).
+    perception_max_height: int = 1080
+
+    # OCR branch: enable adaptive threshold + invert + morphology opening to
+    # remove fine specks. Default is grayscale + Gaussian denoise only, because
+    # binarization can hurt deep-learning OCR on many real UIs.
+    perception_ocr_binarize: bool = False
+
     # OmniParser
     omniparser_weights_dir: str = "weights"
     omniparser_enable_caption: bool = False

@@ -151,3 +151,10 @@ def test_phase4_bon_env_overrides(monkeypatch):
     assert s.planning_bon_n == 5
     assert s.planning_bon_temperature == 0.9
     assert s.planning_judge_model == "gpt-4o"
+
+
+def test_preprocess_settings_defaults():
+    s = Settings()
+    assert s.perception_preprocess_enabled is True
+    assert s.perception_max_height == 1080
+    assert s.perception_ocr_binarize is False
