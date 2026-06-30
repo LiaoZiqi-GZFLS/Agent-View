@@ -20,10 +20,38 @@ class OpenCVDetector(BaseDetector):
         min_width: int = 24,
         min_height: int = 16,
         max_area_ratio: float = 0.9,
+        classify: bool = False,
     ):
         self.min_width = min_width
         self.min_height = min_height
         self.max_area_ratio = max_area_ratio
+        self.classify = classify
+
+    def _classify_shape(self, w: int, h: int) -> str:
+        """Map a rectangle to a UI type using conservative geometry rules.
+
+        Only promotes boxes with strong, unambiguous shapes; everything else
+        stays ``element`` so a low-confidence guess never misleads the agent.
+        ``input`` requires a longer aspect than ``button`` so the two wide
+        cases stay disjoint (a 2:1 box is a button, a 5:1 box is an input).
+        """
+        if h <= 0:
+            return "element"
+        aspect = w / h
+
+        # Button: short, wide-ish rectangle (typical push button).
+        if 1.2 <= aspect <= 6.0 and 20 <= h <= 80:
+            return "button"
+
+        # Input: long, thin horizontal bar (text field / search box).
+        if aspect >= 3.0 and 15 <= h <= 50:
+            return "input"
+
+        # Icon: roughly square and small.
+        if 0.7 <= aspect <= 1.4 and w <= 80 and h <= 80:
+            return "icon"
+
+        return "element"
 
     def detect(self, image: Image.Image) -> List[UIElement]:
         rgb = np.asarray(image.convert("RGB"))
@@ -44,11 +72,12 @@ class OpenCVDetector(BaseDetector):
                 continue
             if (w * h) > img_area * self.max_area_ratio:
                 continue  # Skip boxes that cover nearly the whole screen.
+            elem_type = self._classify_shape(w, h) if self.classify else "element"
             elements.append(
                 UIElement(
-                    type="element",
+                    type=elem_type,
                     bbox=(int(x), int(y), int(w), int(h)),
-                    confidence=0.5,
+                    confidence=0.55 if elem_type != "element" else 0.5,
                     text="",
                 )
             )
