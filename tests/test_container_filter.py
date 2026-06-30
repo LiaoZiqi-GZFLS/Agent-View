@@ -139,3 +139,30 @@ def test_blank_image_returns_empty():
     # No edges at all -> no contours -> no containers.
     blank = Image.fromarray(np.full((600, 800, 3), 255, dtype=np.uint8))
     assert detect_containers(blank, [_inside_element()]) == []
+
+
+def test_low_edge_strength_is_rejected():
+    # A large low-contrast region (barely darker than background) produces a
+    # bounding contour but almost no Canny edge response, so it fails the
+    # edge-strength filter.
+    arr = np.full((600, 800, 3), 250, dtype=np.uint8)
+    x, y, w, h = 100, 80, 400, 300
+    arr[y : y + h, x : x + w] = 245
+    image = Image.fromarray(arr)
+    existing = [_inside_element(panel=(x, y, w, h))]
+    assert detect_containers(image, existing) == []
+
+
+def test_double_walled_border_deduped_to_single_container():
+    # Two concentric panel borders should not produce stacked containers.
+    arr = np.full((600, 800, 3), 255, dtype=np.uint8)
+    for x, y, w, h in [(100, 80, 400, 300), (104, 84, 392, 292)]:
+        thick = 4
+        arr[y : y + h, x : x + thick] = 0
+        arr[y : y + h, x + w - thick : x + w] = 0
+        arr[y : y + thick, x : x + w] = 0
+        arr[y + h - thick : y + h, x : x + w] = 0
+    image = Image.fromarray(arr)
+    existing = [_inside_element(panel=(100, 80, 400, 300))]
+    containers = detect_containers(image, existing)
+    assert len(containers) == 1
