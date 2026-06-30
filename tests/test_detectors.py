@@ -75,6 +75,82 @@ def test_get_detector_opencv():
     assert isinstance(get_detector("opencv"), OpenCVDetector)
 
 
+def test_opencv_detector_classify_off_by_default():
+    from PIL import ImageDraw
+    from agent_controller.perception.detectors.opencv import OpenCVDetector
+
+    img = Image.new("RGB", (400, 200), color="white")
+    draw = ImageDraw.Draw(img)
+    draw.rectangle([50, 50, 150, 90], outline="black", width=2)  # button-shaped
+
+    # No classify arg => every box stays the generic "element" type.
+    elements = OpenCVDetector().detect(img)
+    assert len(elements) > 0
+    assert all(e.type == "element" for e in elements)
+
+
+def test_opencv_detector_classify_button():
+    from PIL import ImageDraw
+    from agent_controller.perception.detectors.opencv import OpenCVDetector
+
+    img = Image.new("RGB", (400, 200), color="white")
+    draw = ImageDraw.Draw(img)
+    draw.rectangle([50, 50, 150, 90], outline="black", width=2)  # ~100x40, aspect ~2.5
+
+    elements = OpenCVDetector(classify=True).detect(img)
+    assert any(e.type == "button" for e in elements)
+
+
+def test_opencv_detector_classify_input():
+    from PIL import ImageDraw
+    from agent_controller.perception.detectors.opencv import OpenCVDetector
+
+    img = Image.new("RGB", (400, 200), color="white")
+    draw = ImageDraw.Draw(img)
+    draw.rectangle([50, 80, 300, 110], outline="black", width=2)  # ~250x30, aspect ~8
+
+    elements = OpenCVDetector(classify=True).detect(img)
+    assert any(e.type == "input" for e in elements)
+
+
+def test_opencv_detector_classify_icon():
+    from PIL import ImageDraw
+    from agent_controller.perception.detectors.opencv import OpenCVDetector
+
+    img = Image.new("RGB", (200, 200), color="white")
+    draw = ImageDraw.Draw(img)
+    draw.rectangle([60, 60, 108, 108], outline="black", width=2)  # ~48x48 square
+
+    elements = OpenCVDetector(classify=True).detect(img)
+    assert any(e.type == "icon" for e in elements)
+
+
+def test_opencv_detector_classify_ambiguous_stays_element():
+    from PIL import ImageDraw
+    from agent_controller.perception.detectors.opencv import OpenCVDetector
+
+    img = Image.new("RGB", (200, 300), color="white")
+    draw = ImageDraw.Draw(img)
+    # Tall, thin rectangle (~30x200, aspect ~0.15) matches no rule.
+    draw.rectangle([60, 40, 90, 240], outline="black", width=2)
+
+    elements = OpenCVDetector(classify=True).detect(img)
+    assert elements  # the box is detected
+    assert all(e.type == "element" for e in elements)
+
+
+def test_opencv_detector_classify_unit_rules():
+    # Direct unit coverage of the geometry rules, independent of OpenCV output.
+    from agent_controller.perception.detectors.opencv import OpenCVDetector
+
+    det = OpenCVDetector(classify=True)
+    assert det._classify_shape(100, 40) == "button"   # aspect 2.5
+    assert det._classify_shape(250, 30) == "input"     # aspect ~8.3
+    assert det._classify_shape(48, 48) == "icon"       # square
+    assert det._classify_shape(30, 200) == "element"   # tall/thin
+    assert det._classify_shape(10, 0) == "element"     # guard: zero height
+
+
 def test_omniparser_detector_constructs_without_model():
     from agent_controller.perception.detectors.omniparser import OmniParserDetector
 
