@@ -207,6 +207,16 @@ class Settings(BaseSettings):
     firecrawl_api_url: str = ""
     mcp_duckduckgo_enabled: bool = True
 
+    # Open-WebSearch MCP server (external, npx/Node). Keyless multi-engine web
+    # search (bing/baidu/brave/exa/duckduckgo/csdn/juejin/startpage/sogou).
+    # Useful where DuckDuckGo is unreachable (e.g. mainland China). Default off
+    # because it needs a Node/npx runtime.
+    mcp_open_websearch_enabled: bool = False
+    open_websearch_default_engine: str = "bing"      # -> DEFAULT_SEARCH_ENGINE
+    open_websearch_allowed_engines: str = ""          # -> ALLOWED_SEARCH_ENGINES (empty = all)
+    open_websearch_use_proxy: bool = False            # -> USE_PROXY (restricted regions)
+    open_websearch_proxy_url: str = ""                # -> PROXY_URL
+
     # Logging
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
 

@@ -76,3 +76,13 @@ async def test_manager_starts_duckduckgo_client():
     assert cmd[-1].endswith("duckduckgo_server")
     await manager.stop()
     mock_client.close.assert_called_once()
+
+
+def test_open_websearch_config_defaults():
+    from agent_controller.config import Settings
+    s = Settings()
+    assert s.mcp_open_websearch_enabled is False
+    assert s.open_websearch_default_engine == "bing"
+    assert s.open_websearch_allowed_engines == ""
+    assert s.open_websearch_use_proxy is False
+    assert s.open_websearch_proxy_url == ""
