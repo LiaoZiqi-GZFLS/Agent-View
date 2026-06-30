@@ -232,6 +232,19 @@ def get_screen_representation() -> ScreenRepresentation:
         except Exception:  # noqa: BLE001 - augmentation is best-effort
             pass
 
+    # Augment with decoded QR codes (URLs/tokens OCR cannot recover from the
+    # dense module pattern). Best-effort: any failure yields no extra elements.
+    if settings.perception_qrcode_enabled:
+        try:
+            from agent_controller.perception import qrcode
+
+            qr_elements = qrcode.detect_qrcodes(work_image)
+            for e in qr_elements:
+                e.bbox = scale_bbox(e.bbox, inv)
+            all_elements.extend(qr_elements)
+        except Exception:  # noqa: BLE001 - QR detection is best-effort
+            pass
+
     deduped = deduplicate_elements(all_elements)
 
     return ScreenRepresentation(deduped, window=window)

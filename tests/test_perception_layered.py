@@ -135,3 +135,87 @@ def test_enhance_best_effort_on_exception():
 
     assert result is marked
     assert result[0].element.meta == {}
+
+
+def test_layer1_includes_qrcode_when_enabled(monkeypatch):
+    import agent_controller.perception as perception
+    from PIL import Image
+
+    monkeypatch.setattr(perception.settings, "perception_qrcode_enabled", True)
+    monkeypatch.setattr(perception.settings, "perception_preprocess_enabled", False)
+    monkeypatch.setattr(perception.settings, "perception_ocr_active_window_only", False)
+    monkeypatch.setattr(perception.settings, "perception_uia_controls", False)
+    monkeypatch.setattr(perception, "_capture_screen", lambda: Image.new("RGB", (400, 400), "white"))
+    monkeypatch.setattr(perception, "get_active_window", lambda: None)
+    monkeypatch.setattr(perception, "get_detector", lambda: type("D", (), {"detect": lambda self, image: []})())
+    monkeypatch.setattr(perception, "get_ocr_engine", lambda: type("E", (), {"recognize": lambda self, image: []})())
+
+    fake_qr = [UIElement(type="qrcode", bbox=(10, 10, 80, 80), confidence=0.95, text="hello")]
+
+    def fake_detect_qrcodes(image):
+        return fake_qr
+
+    monkeypatch.setattr(
+        "agent_controller.perception.qrcode.detect_qrcodes", fake_detect_qrcodes
+    )
+
+    rep = perception.get_screen_representation()
+    assert any(m.element.type == "qrcode" for m in rep.marked)
+
+
+def test_layer1_scales_qrcode_bboxes_with_preprocessing(monkeypatch):
+    import agent_controller.perception as perception
+    from PIL import Image
+
+    monkeypatch.setattr(perception.settings, "perception_qrcode_enabled", True)
+    monkeypatch.setattr(perception.settings, "perception_preprocess_enabled", True)
+    monkeypatch.setattr(perception.settings, "perception_max_height", 1080)
+    monkeypatch.setattr(perception.settings, "perception_ocr_active_window_only", False)
+    monkeypatch.setattr(perception.settings, "perception_uia_controls", False)
+
+    # 1920x1200 screen -> work image 1728x1080, inv = 1200/1080.
+    fake_screen = Image.new("RGB", (1920, 1200), "white")
+    monkeypatch.setattr(perception, "_capture_screen", lambda: fake_screen)
+    monkeypatch.setattr(perception, "get_active_window", lambda: None)
+    monkeypatch.setattr(perception, "get_detector", lambda: type("D", (), {"detect": lambda self, image: []})())
+    monkeypatch.setattr(perception, "get_ocr_engine", lambda: type("E", (), {"recognize": lambda self, image: []})())
+
+    monkeypatch.setattr(
+        "agent_controller.perception.qrcode.detect_qrcodes",
+        lambda image: [UIElement(type="qrcode", bbox=(10, 10, 80, 80), confidence=0.95, text="x")],
+    )
+
+    rep = perception.get_screen_representation()
+    qr = next(m for m in rep.marked if m.element.type == "qrcode")
+    x, y, w, h = qr.element.bbox
+    inv = 1200 / 1080
+    assert (x, y, w, h) == (
+        int(round(10 * inv)),
+        int(round(10 * inv)),
+        int(round(80 * inv)),
+        int(round(80 * inv)),
+    )
+
+
+def test_layer1_skips_qrcode_when_disabled(monkeypatch):
+    import agent_controller.perception as perception
+    from PIL import Image
+
+    monkeypatch.setattr(perception.settings, "perception_qrcode_enabled", False)
+    monkeypatch.setattr(perception.settings, "perception_preprocess_enabled", False)
+    monkeypatch.setattr(perception.settings, "perception_ocr_active_window_only", False)
+    monkeypatch.setattr(perception.settings, "perception_uia_controls", False)
+    monkeypatch.setattr(perception, "_capture_screen", lambda: Image.new("RGB", (400, 400), "white"))
+    monkeypatch.setattr(perception, "get_active_window", lambda: None)
+    monkeypatch.setattr(perception, "get_detector", lambda: type("D", (), {"detect": lambda self, image: []})())
+    monkeypatch.setattr(perception, "get_ocr_engine", lambda: type("E", (), {"recognize": lambda self, image: []})())
+
+    calls = []
+    monkeypatch.setattr(
+        "agent_controller.perception.qrcode.detect_qrcodes",
+        lambda image: calls.append(image) or [],
+    )
+
+    rep = perception.get_screen_representation()
+    assert not any(m.element.type == "qrcode" for m in rep.marked)
+    assert calls == []
