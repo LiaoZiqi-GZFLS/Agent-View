@@ -5,7 +5,14 @@ import pytest
 
 from agent_controller.perception.screenshot import ScreenshotCapture
 from agent_controller.perception.window import WindowInfo, get_active_window, get_screen_size
-from agent_controller.perception.ocr import OCRResult, EasyOCREngine, PaddleOCREngine, get_ocr_engine
+from agent_controller.perception.ocr import (
+    OCRResult,
+    EasyOCREngine,
+    PaddleOCREngine,
+    get_ocr_engine,
+    _ENGINE_CACHE,
+    _resolve_auto_backend,
+)
 from agent_controller.perception.detector import UIDetector, UIElement
 
 
@@ -54,14 +61,67 @@ def test_ocr_recognizes_text_in_image():
 
 
 def test_get_ocr_engine_factory():
+    # Default is now "auto"; just assert it resolves to a known engine family.
+    _ENGINE_CACHE.pop("auto", None)
     engine = get_ocr_engine()
-    assert isinstance(engine, PaddleOCREngine)
+    assert isinstance(engine, (PaddleOCREngine, EasyOCREngine))
 
     engine_easy = get_ocr_engine("easyocr")
     assert isinstance(engine_easy, EasyOCREngine)
 
     engine_paddle = get_ocr_engine("paddleocr")
     assert isinstance(engine_paddle, PaddleOCREngine)
+
+
+def test_get_ocr_engine_auto_caches_result():
+    _ENGINE_CACHE.pop("auto", None)
+    first = get_ocr_engine("auto")
+    second = get_ocr_engine("auto")
+    assert first is second
+
+
+def test_auto_backend_prefers_gpu_paddle(monkeypatch):
+    # Simulate a healthy GPU paddle and failing EasyOCR/CPU paddle probes.
+    monkeypatch.setattr("agent_controller.perception.ocr._ENGINE_CACHE", {})
+
+    def fake_probe(engine):
+        return isinstance(engine, PaddleOCREngine) and engine._force_device == "gpu"
+
+    monkeypatch.setattr("agent_controller.perception.ocr._probe_engine", fake_probe)
+    engine = _resolve_auto_backend()
+    assert isinstance(engine, PaddleOCREngine)
+    assert engine._force_device == "gpu"
+
+
+def test_auto_backend_falls_back_to_easyocr(monkeypatch):
+    # GPU paddle probe fails; EasyOCR probe succeeds.
+    monkeypatch.setattr("agent_controller.perception.ocr._ENGINE_CACHE", {})
+
+    def fake_probe(engine):
+        return isinstance(engine, EasyOCREngine)
+
+    monkeypatch.setattr("agent_controller.perception.ocr._probe_engine", fake_probe)
+    engine = _resolve_auto_backend()
+    assert isinstance(engine, EasyOCREngine)
+
+
+def test_paddle_gpu_force_device_raises_without_cpu_fallback(monkeypatch):
+    """When force_device='gpu', PaddleOCREngine must not silently fall back to CPU."""
+    calls = []
+
+    def fake_paddleocr(*args, **kwargs):
+        calls.append(kwargs.get("device"))
+        if kwargs.get("device") == "gpu":
+            raise OSError("simulated WinError 127")
+        # CPU fallback should never be reached in this mode.
+        return object()
+
+    monkeypatch.setattr("paddleocr.PaddleOCR", fake_paddleocr)
+    eng = PaddleOCREngine(force_device="gpu")
+    with pytest.raises(OSError):
+        eng._lazy_init()
+    assert "gpu" in calls
+    assert "cpu" not in calls
 
 
 def test_get_ocr_engine_is_cached():
