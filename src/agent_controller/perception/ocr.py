@@ -248,7 +248,7 @@ def _probe_engine(engine: BaseOCREngine) -> bool:
         return False
 
 
-def _resolve_auto_backend() -> BaseOCREngine:
+def _resolve_auto_backend() -> tuple[BaseOCREngine, bool]:
     """Pick the first working OCR backend in priority order.
 
     Order: GPU PaddleOCR -> CPU EasyOCR -> CPU PaddleOCR. The GPU paddle probe
@@ -256,6 +256,11 @@ def _resolve_auto_backend() -> BaseOCREngine:
     CPU inside PaddleOCREngine; if it raises (no CUDA, OOM, WinError 127 DLL
     collision, etc.) we jump to EasyOCR, keeping the CPU path away from paddle
     when possible.
+
+    Returns ``(engine, probed)``. ``probed`` is ``True`` when the returned engine
+    survived construction + a probe inference; ``False`` only for the absolute
+    fallback (all candidates failed), so callers can avoid memoizing a known-bad
+    engine.
     """
     candidates = [
         ("paddleocr-gpu", lambda: PaddleOCREngine(force_device="gpu")),
@@ -267,11 +272,14 @@ def _resolve_auto_backend() -> BaseOCREngine:
             engine = factory()
             if _probe_engine(engine):
                 logger.info("Auto-selected OCR backend: %s", name)
-                return engine
+                return engine, True
         except Exception as exc:  # noqa: BLE001 - backend probe is best-effort
             logger.warning("OCR backend '%s' failed to initialize: %s", name, exc)
-    logger.error("All OCR backends failed; returning unprobed EasyOCREngine")
-    return EasyOCREngine()
+    logger.error(
+        "All OCR backends failed; returning unprobed EasyOCREngine "
+        "(will not be cached so the next call retries)"
+    )
+    return EasyOCREngine(), False
 
 
 def get_ocr_engine(backend: str | None = None) -> BaseOCREngine:
@@ -279,7 +287,9 @@ def get_ocr_engine(backend: str | None = None) -> BaseOCREngine:
 
     ``backend`` can be ``"auto"`` (default), ``"paddleocr"``, or ``"easyocr"``.
     ``"auto"`` probes GPU PaddleOCR, then CPU EasyOCR, then CPU PaddleOCR, and
-    caches the first survivor so the heavy model cold start happens once.
+    caches the first survivor so the heavy model cold start happens once. If all
+    candidates fail, the fallback engine is returned but *not* cached, so the
+    next call retries rather than permanently memoizing a broken engine.
 
     The engine is memoized per backend at module level so the heavy model is
     built only once per process — re-creating a ``PaddleOCREngine`` on every
@@ -294,8 +304,10 @@ def get_ocr_engine(backend: str | None = None) -> BaseOCREngine:
     if cached is not None:
         return cached
     if backend == "auto":
-        engine = _resolve_auto_backend()
-    else:
-        engine = EasyOCREngine() if backend == "easyocr" else PaddleOCREngine()
+        engine, probed = _resolve_auto_backend()
+        if probed:
+            _ENGINE_CACHE[backend] = engine
+        return engine
+    engine: BaseOCREngine = EasyOCREngine() if backend == "easyocr" else PaddleOCREngine()
     _ENGINE_CACHE[backend] = engine
     return engine

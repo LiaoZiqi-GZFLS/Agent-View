@@ -82,30 +82,34 @@ def test_get_ocr_engine_auto_caches_result():
 
 def test_auto_backend_prefers_gpu_paddle(monkeypatch):
     # Simulate a healthy GPU paddle and failing EasyOCR/CPU paddle probes.
-    monkeypatch.setattr("agent_controller.perception.ocr._ENGINE_CACHE", {})
-
     def fake_probe(engine):
         return isinstance(engine, PaddleOCREngine) and engine._force_device == "gpu"
 
     monkeypatch.setattr("agent_controller.perception.ocr._probe_engine", fake_probe)
-    engine = _resolve_auto_backend()
+    engine, probed = _resolve_auto_backend()
     assert isinstance(engine, PaddleOCREngine)
     assert engine._force_device == "gpu"
+    assert probed is True
 
 
 def test_auto_backend_falls_back_to_easyocr(monkeypatch):
     # GPU paddle probe fails; EasyOCR probe succeeds.
-    monkeypatch.setattr("agent_controller.perception.ocr._ENGINE_CACHE", {})
-
     def fake_probe(engine):
         return isinstance(engine, EasyOCREngine)
 
     monkeypatch.setattr("agent_controller.perception.ocr._probe_engine", fake_probe)
-    engine = _resolve_auto_backend()
+    engine, probed = _resolve_auto_backend()
     assert isinstance(engine, EasyOCREngine)
+    assert probed is True
 
 
-def test_paddle_gpu_force_device_raises_without_cpu_fallback(monkeypatch):
+def test_auto_backend_all_failed_returns_unprobed_fallback(monkeypatch):
+    # All probes fail: the resolver returns the unprobed fallback without claiming
+    # it is healthy, so callers can avoid caching a known-bad engine.
+    monkeypatch.setattr("agent_controller.perception.ocr._probe_engine", lambda _e: False)
+    engine, probed = _resolve_auto_backend()
+    assert isinstance(engine, EasyOCREngine)
+    assert probed is False
     """When force_device='gpu', PaddleOCREngine must not silently fall back to CPU."""
     calls = []
 
