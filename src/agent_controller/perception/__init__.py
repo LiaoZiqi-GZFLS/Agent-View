@@ -4,7 +4,9 @@ Combines screenshot capture, UI element detection, and OCR into a single
 deduplicated text representation the LLM can read.
 """
 
+import concurrent.futures
 import logging
+from typing import Tuple
 
 from agent_controller.action.retry import with_retry
 from agent_controller.config import settings
@@ -15,6 +17,7 @@ from agent_controller.perception.detector import (
     UIElement,
     get_detector,
 )
+from agent_controller.perception.enhance import enhance_representation
 from agent_controller.perception.merge import deduplicate_elements
 from agent_controller.perception.ocr import (
     OCRResult,
@@ -50,6 +53,7 @@ __all__ = [
     "WindowInfo",
     "get_active_window",
     "get_screen_representation",
+    "get_screen_representation_async",
     "perceive_screen",
     "warmup_perception",
 ]
@@ -183,8 +187,8 @@ def _ocr_regions(ocr, image, window, inv=1.0):
     return offset
 
 
-def get_screen_representation() -> ScreenRepresentation:
-    """Capture the screen and build a deduplicated ScreenRepresentation.
+def _build_screen_representation() -> ScreenRepresentation:
+    """Build the synchronous Layer 1 ScreenRepresentation.
 
     Pipeline: screenshot (with retry) -> element detection (configured backend)
     + OCR text regions -> IoU dedup -> ScreenRepresentation with active-window
@@ -248,6 +252,72 @@ def get_screen_representation() -> ScreenRepresentation:
     deduped = deduplicate_elements(all_elements)
 
     return ScreenRepresentation(deduped, window=window)
+
+
+def get_screen_representation() -> ScreenRepresentation:
+    """Capture the screen and build a deduplicated ScreenRepresentation."""
+    return _build_screen_representation()
+
+
+def get_screen_representation_async() -> Tuple[ScreenRepresentation, concurrent.futures.Future]:
+    """Return the Layer 1 representation now, plus a Layer 2 enhancement future.
+
+    The synchronous ``ScreenRepresentation`` (Layer 1) is returned immediately so
+    callers never wait on the slower container/UI-TARS work. The returned future
+    resolves to an *enhanced* ``ScreenRepresentation`` whose ``marked`` list has
+    containers added and children bound to them (``element.parent_id``), with
+    UI-TARS click points attached where available.
+
+    When ``perception_async_enhance_enabled`` is off, the future is already
+    completed with the Layer 1 representation (no extra work, no thread). All
+    Layer 2 work is best-effort: any failure inside ``enhance_representation``
+    degrades to the original markup.
+    """
+    rep = _build_screen_representation()
+
+    if not settings.perception_async_enhance_enabled:
+        future: concurrent.futures.Future = concurrent.futures.Future()
+        future.set_result(rep)
+        return rep, future
+
+    # Capture a fresh screenshot for the slower Layer 2 sources.
+    try:
+        image = _capture_screen()
+        work_image, _ = _prepare_work_image(image)
+    except Exception:  # noqa: BLE001 - Layer 2 image is best-effort
+        work_image = None
+
+    executor = concurrent.futures.ThreadPoolExecutor(max_workers=1)
+    future = executor.submit(_enhance_to_representation, rep, work_image)
+    # Free the worker thread once the single task completes.
+    executor.shutdown(wait=False)
+    return rep, future
+
+
+def _enhance_to_representation(
+    rep: ScreenRepresentation, image
+) -> ScreenRepresentation:
+    """Run Layer 2 enhancement and wrap the result as a ScreenRepresentation.
+
+    ``enhance_representation`` returns the enriched ``MarkedElement`` list with
+    deterministic IDs and ``parent_id`` bindings already assigned; rebuilding a
+    ``ScreenRepresentation`` from raw elements would re-id and drop those
+    bindings, so we attach the enhanced list directly to a fresh representation.
+    Best-effort: any failure returns the original Layer 1 ``rep`` untouched.
+    """
+    try:
+        enhanced = enhance_representation(list(rep.marked), image)
+        result = ScreenRepresentation([], window=rep.window)
+        result.marked = enhanced
+        for marked in enhanced:
+            result.registry._elements[marked.element_id] = marked
+        return result
+    except Exception:  # noqa: BLE001 - enhancement is best-effort
+        logger.warning(
+            "Layer 2 enhancement failed; returning Layer 1 representation",
+            exc_info=True,
+        )
+        return rep
 
 
 def perceive_screen() -> str:

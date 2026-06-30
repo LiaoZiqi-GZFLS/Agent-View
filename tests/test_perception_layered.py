@@ -197,6 +197,40 @@ def test_layer1_scales_qrcode_bboxes_with_preprocessing(monkeypatch):
     )
 
 
+def test_async_enhance_updates_representation(monkeypatch):
+    import agent_controller.perception as perception
+    from PIL import Image, ImageDraw
+
+    monkeypatch.setattr(perception.settings, "perception_qrcode_enabled", False)
+    monkeypatch.setattr(perception.settings, "perception_preprocess_enabled", False)
+    monkeypatch.setattr(perception.settings, "perception_ocr_active_window_only", False)
+    monkeypatch.setattr(perception.settings, "perception_uia_controls", False)
+    monkeypatch.setattr(perception.settings, "perception_async_enhance_enabled", True)
+    monkeypatch.setattr(perception.settings, "perception_container_min_area_ratio", 0.001)
+
+    # Draw a bordered panel so OpenCV container detection (Layer 2) finds a
+    # container enclosing the detected button.
+    def _capture():
+        image = Image.new("RGB", (400, 400), "white")
+        ImageDraw.Draw(image).rectangle([100, 100, 300, 300], outline="black", width=2)
+        return image
+
+    monkeypatch.setattr(perception, "_capture_screen", _capture)
+    monkeypatch.setattr(perception, "get_active_window", lambda: None)
+    monkeypatch.setattr(perception, "get_detector", lambda: type("D", (), {"detect": lambda self, image: [UIElement(type="button", bbox=(110, 110, 40, 40), confidence=0.9)]})())
+    monkeypatch.setattr(perception, "get_ocr_engine", lambda: type("E", (), {"recognize": lambda self, image: []})())
+
+    v1, future = perception.get_screen_representation_async()
+    assert any(m.element.type == "button" for m in v1.marked)
+    assert all(m.element.parent_id is None for m in v1.marked)
+
+    v2 = future.result(timeout=5)
+    container_m = next((m for m in v2.marked if m.element.type == "container"), None)
+    assert container_m is not None
+    btn_m = next(m for m in v2.marked if m.element.type == "button")
+    assert btn_m.element.parent_id == container_m.element_id
+
+
 def test_layer1_skips_qrcode_when_disabled(monkeypatch):
     import agent_controller.perception as perception
     from PIL import Image

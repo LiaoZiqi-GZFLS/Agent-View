@@ -71,15 +71,16 @@ def _default_uitars_source(
         return []
     try:
         from agent_controller.config import settings
+
+        model_name = settings.grounding_uitars_model
+        if not settings.grounding_uitars_enabled or not model_name:
+            return []
+
         from agent_controller.agent.vision import VisionModel
         from agent_controller.grounding.uitars import (
             build_uitars_prompt,
             parse_uitars_coords,
         )
-
-        model_name = settings.grounding_uitars_model
-        if not settings.grounding_uitars_enabled or not model_name:
-            return []
 
         vision = VisionModel(
             model=model_name,
