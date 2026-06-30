@@ -92,7 +92,9 @@ class Settings(BaseSettings):
     # Layer 2: UI-TARS binding
     perception_uitars_add_new_elements: bool = False  # conservative default
 
-    # Layer 2: OpenCV container filtering
+    # Layer 2: OpenCV container filtering. Area ratios are fractions of total
+    # screen area; aspect is width/height; edge ratio is edge-pixel coverage
+    # along the candidate perimeter.
     perception_container_min_area_ratio: float = 0.001
     perception_container_max_area_ratio: float = 0.80
     perception_container_min_aspect: float = 0.1
