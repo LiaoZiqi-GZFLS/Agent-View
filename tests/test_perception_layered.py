@@ -253,3 +253,26 @@ def test_layer1_skips_qrcode_when_disabled(monkeypatch):
     rep = perception.get_screen_representation()
     assert not any(m.element.type == "qrcode" for m in rep.marked)
     assert calls == []
+
+
+def test_all_new_flags_off_resembles_legacy_pipeline(monkeypatch):
+    import agent_controller.perception as perception
+    from PIL import Image
+
+    monkeypatch.setattr(perception.settings, "perception_qrcode_enabled", False)
+    monkeypatch.setattr(perception.settings, "perception_async_enhance_enabled", False)
+    monkeypatch.setattr(perception.settings, "perception_preprocess_enabled", False)
+    monkeypatch.setattr(perception.settings, "perception_ocr_active_window_only", False)
+    monkeypatch.setattr(perception.settings, "perception_uia_controls", False)
+
+    monkeypatch.setattr(perception, "_capture_screen", lambda: Image.new("RGB", (640, 480), "white"))
+    monkeypatch.setattr(perception, "get_active_window", lambda: None)
+    fake_btn = UIElement(type="button", bbox=(100, 100, 60, 30), confidence=0.9)
+    monkeypatch.setattr(perception, "get_detector", lambda: type("D", (), {"detect": lambda self, image: [fake_btn]})())
+    monkeypatch.setattr(perception, "get_ocr_engine", lambda: type("E", (), {"recognize": lambda self, image: []})())
+
+    rep = perception.get_screen_representation()
+    assert len(rep.marked) == 1
+    assert rep.marked[0].element.type == "button"
+    assert rep.marked[0].element.parent_id is None
+    assert rep.marked[0].element.meta == {}
