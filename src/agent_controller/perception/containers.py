@@ -17,11 +17,14 @@ Everything is best-effort: a bad image, an OpenCV error, or any failure inside
 the pipeline degrades to an empty list rather than raising.
 """
 
-from typing import List, Optional, Tuple
+from typing import TYPE_CHECKING, List, Optional, Tuple
 
 import numpy as np
 
 from agent_controller.perception.detector import UIElement
+
+if TYPE_CHECKING:
+    from agent_controller.representation.registry import MarkedElement
 
 Bbox = Tuple[int, int, int, int]
 
@@ -203,3 +206,38 @@ def detect_containers(
     except Exception:
         # Best-effort: never let container detection break a screenshot.
         return []
+
+
+def bind_children_to_marked(
+    marked: List["MarkedElement"],
+) -> List["MarkedElement"]:
+    """Set ``parent_id`` on child elements using registry IDs.
+
+    Sorts containers by enclosing area ascending (smallest first) so children
+    attach to the innermost enclosing container.
+
+    A non-container element binds to a container when its bbox is fully inside
+    the container's bbox *or* their IoU is at least 0.5. The first match in the
+    smallest-first ordering wins, so a child nested in two stacked containers
+    attaches to the innermost one. Containers themselves are never given a
+    parent here.
+
+    The input ``MarkedElement`` objects are mutated in place; the same list is
+    returned for convenience.
+    """
+    containers = [
+        m for m in marked if getattr(m.element, "type", None) == "container"
+    ]
+    containers.sort(key=lambda m: _area(m.element.bbox))
+
+    for m in marked:
+        if getattr(m.element, "type", None) == "container":
+            continue
+        for container in containers:
+            inner = m.element.bbox
+            outer = container.element.bbox
+            if _is_inside(inner, outer) or _iou(inner, outer) >= 0.5:
+                m.element.parent_id = container.element_id
+                break
+
+    return marked
