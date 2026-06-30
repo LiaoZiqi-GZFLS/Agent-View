@@ -378,6 +378,9 @@ def test_ocr_regions_crops_and_offsets_with_preprocessing(monkeypatch):
     pt_work = int(round(100 * s))
     expected = scale_bbox((5 + pl_work, 5 + pt_work, 10, 10), 4.0 / 3.0)
     assert out[0].bbox == expected
+
+
+def test_crop_box_physical_scales_and_clamps():
     from agent_controller.perception import _crop_box_physical
 
     # scale 1.5: logical (100,50,200,100) -> physical (150,75,450,225)

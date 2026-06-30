@@ -84,7 +84,7 @@ def _prepare_detector_image(work_image):
     try:
         return denoise_light(work_image)
     except Exception:  # noqa: BLE001
-        logger.warning("detector denoise failed; using uncapped image", exc_info=True)
+        logger.warning("detector denoise failed; using work image", exc_info=True)
         return work_image
 
 
