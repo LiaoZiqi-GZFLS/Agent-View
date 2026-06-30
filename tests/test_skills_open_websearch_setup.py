@@ -26,7 +26,9 @@ def test_setup_skill_reports_runtime_found():
         return_value="C:/path/to/npx",
     ):
         result = skill.run({})
-    assert "found" in result.output.lower()
+    # Discriminating: "not found".lower() also contains "found", so assert the
+    # positive marker the skill emits ("Detected: npx=found, node=found").
+    assert "npx=found" in result.output
 
 
 def test_setup_skill_reports_runtime_not_found():
