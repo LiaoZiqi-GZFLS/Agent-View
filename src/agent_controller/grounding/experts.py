@@ -18,8 +18,17 @@ _ID_PATTERN = re.compile(r"^\w+_\d+$")
 _COORD_PATTERN = re.compile(r"^\s*(-?\d+)\s*,\s*(-?\d+)\s*$")
 
 
-def _center(bbox) -> tuple:
-    x, y, w, h = bbox
+def _center(element) -> tuple:
+    """Return the UI-TARS click point if present, else the bbox geometric center.
+
+    Accepts a UIElement (preferred) so it can read meta["click_point"].
+    """
+    meta = getattr(element, "meta", None)
+    if meta:
+        cp = meta.get("click_point")
+        if cp is not None and len(cp) == 2:
+            return (int(cp[0]), int(cp[1]))
+    x, y, w, h = element.bbox
     return (x + w // 2, y + h // 2)
 
 
@@ -52,7 +61,7 @@ class ExplicitReferenceExpert(GroundingExpert):
         rep = query.representation
         by_id = rep.registry.get_by_id(t)
         if by_id is not None:
-            cx, cy = _center(by_id.element.bbox)
+            cx, cy = _center(by_id.element)
             return GroundingCandidate(cx, cy, 1.0, self.name, element=by_id.element)
         m = _COORD_PATTERN.match(t)
         if m:
@@ -84,7 +93,7 @@ class TextExpert(GroundingExpert):
         el = matches[0].element
         exact = el.text.lower().strip() == t.lower()
         conf = 0.9 if exact else 0.6
-        cx, cy = _center(el.bbox)
+        cx, cy = _center(el)
         return GroundingCandidate(cx, cy, conf, self.name, element=el)
 
 
@@ -125,7 +134,7 @@ class UIAExpert(GroundingExpert):
         ):
             for m in marked:
                 if predicate(m.element.text.lower().strip()):
-                    cx, cy = _center(m.element.bbox)
+                    cx, cy = _center(m.element)
                     return GroundingCandidate(cx, cy, conf, self.name, element=m.element)
         return None
 
@@ -165,7 +174,7 @@ class VisionDetectorExpert(GroundingExpert):
         ):
             for m in captioned:
                 if predicate(m.element.text.lower().strip()):
-                    cx, cy = _center(m.element.bbox)
+                    cx, cy = _center(m.element)
                     return GroundingCandidate(cx, cy, conf, self.name, element=m.element)
         return None
 
