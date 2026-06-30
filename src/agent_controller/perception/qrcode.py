@@ -62,6 +62,8 @@ def detect_qrcodes(image: Image.Image) -> List[UIElement]:
                 UIElement(
                     type="qrcode",
                     bbox=(left, top, width, height),
+                    # cv2 gives no real confidence; 0.95 is a fixed heuristic
+                    # so QR codes win IoU dedup ties against low-confidence boxes.
                     confidence=0.95,
                     text=text or "",
                 )
