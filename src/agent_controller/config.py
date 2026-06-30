@@ -31,6 +31,11 @@ class Settings(BaseSettings):
     # Detection
     detector_backend: Literal["mock", "opencv", "omniparser"] = "opencv"
 
+    # Heuristic type classification for the OpenCV detector: relabel generic
+    # "element" boxes as button/input/icon by geometry. Experimental, opt-in;
+    # off => every OpenCV box stays "element" (byte-for-byte today's behavior).
+    detector_opencv_classify: bool = False
+
     # UIA-augmented perception (inject native scrollbar/window-button/slider
     # controls into the screen markup; Windows-only, best-effort, no-op elsewhere)
     perception_uia_controls: bool = True

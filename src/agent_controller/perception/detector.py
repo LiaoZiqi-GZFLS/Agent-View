@@ -77,7 +77,7 @@ def get_detector(backend: Optional[str] = None) -> BaseDetector:
     elif backend == "opencv":
         from agent_controller.perception.detectors.opencv import OpenCVDetector
 
-        detector = OpenCVDetector()
+        detector = OpenCVDetector(classify=settings.detector_opencv_classify)
     elif backend == "omniparser":
         from agent_controller.perception.detectors.omniparser import OmniParserDetector
 
