@@ -23,6 +23,12 @@ from agent_controller.perception.ocr import (
     PaddleOCREngine,
     get_ocr_engine,
 )
+from agent_controller.perception.preprocess import (
+    cap_to_height,
+    denoise_light,
+    preprocess_for_ocr,
+    scale_bbox,
+)
 from agent_controller.perception.screenshot import ScreenshotCapture
 from agent_controller.perception.window import WindowInfo, get_active_window
 from agent_controller.representation.formatter import ScreenRepresentation
@@ -55,6 +61,44 @@ def _capture_screen():
     return ScreenshotCapture().capture()
 
 
+def _prepare_work_image(image):
+    """Apply shared 1080p cap; returns ``(work_image, inv_factor)``.
+
+    ``inv_factor`` maps bboxes from work-image space back to physical pixels.
+    Best-effort: on any failure returns ``(image, 1.0)`` so the pipeline keeps
+    running at full resolution.
+    """
+    if not settings.perception_preprocess_enabled:
+        return image, 1.0
+    try:
+        return cap_to_height(image, settings.perception_max_height)
+    except Exception:  # noqa: BLE001
+        logger.warning("image cap failed; using full-resolution screenshot", exc_info=True)
+        return image, 1.0
+
+
+def _prepare_detector_image(work_image):
+    """Light denoise for detector branch. Best-effort identity on failure."""
+    if not settings.perception_preprocess_enabled:
+        return work_image
+    try:
+        return denoise_light(work_image)
+    except Exception:  # noqa: BLE001
+        logger.warning("detector denoise failed; using uncapped image", exc_info=True)
+        return work_image
+
+
+def _prepare_ocr_image(crop):
+    """Grayscale + Gaussian denoise, with optional binarization."""
+    if not settings.perception_preprocess_enabled:
+        return crop
+    try:
+        return preprocess_for_ocr(crop, settings.perception_ocr_binarize)
+    except Exception:  # noqa: BLE001
+        logger.warning("OCR preprocessing failed; using raw crop", exc_info=True)
+        return crop
+
+
 def _crop_box_physical(rect, scale, img_w, img_h):
     """Convert a logical window rect to a clamped physical-pixel crop box.
 
@@ -81,21 +125,25 @@ def _crop_box_physical(rect, scale, img_w, img_h):
     return (pl, pt, pr, pb)
 
 
-def _ocr_regions(ocr, image, window):
+def _ocr_regions(ocr, image, window, inv=1.0):
     """Run OCR, cropping to the active window when configured and usable.
 
-    Crops the physical screenshot to the foreground window, OCRs only that
-    region, then offsets every result bbox back into full-screen physical
-    coordinates so downstream reference resolution and clicking are unchanged.
-    Falls back to full-screen OCR when the feature is off, there is no usable
-    foreground window (no title / minimized / off-screen), or the crop degenerates.
+    ``image`` is the preprocessed (possibly downscaled) work image.
+    ``inv`` is the factor that maps work-image coordinates back to physical
+    pixels. Crops the work image to the foreground window, OCRs only that
+    region, then offsets and scales every result bbox back into full-screen
+    physical coordinates.
     """
     if (
         not settings.perception_ocr_active_window_only
         or window is None
         or not getattr(window, "title", "")
     ):
-        return ocr.recognize(image)
+        regions = ocr.recognize(_prepare_ocr_image(image))
+        return [
+            OCRResult(text=r.text, bbox=scale_bbox(r.bbox, inv), confidence=r.confidence)
+            for r in regions
+        ]
 
     try:
         from agent_controller.action.scaling import CoordinateScaler
@@ -105,17 +153,33 @@ def _ocr_regions(ocr, image, window):
         scale = 1.0
 
     img_w, img_h = image.size
-    box = _crop_box_physical(window.rect, scale, img_w, img_h)
-    if box is None:
-        return ocr.recognize(image)
+    physical_box = _crop_box_physical(window.rect, scale, int(round(img_w * inv)), int(round(img_h * inv)))
+    if physical_box is None:
+        regions = ocr.recognize(_prepare_ocr_image(image))
+        return [
+            OCRResult(text=r.text, bbox=scale_bbox(r.bbox, inv), confidence=r.confidence)
+            for r in regions
+        ]
 
-    pl, pt, pr, pb = box
-    crop = image.crop((pl, pt, pr, pb))
-    regions = ocr.recognize(crop)
+    pl, pt, pr, pb = physical_box
+    s = 1.0 / inv if inv != 0 else 1.0
+    pl_work = max(0, min(int(round(pl * s)), img_w - 1))
+    pt_work = max(0, min(int(round(pt * s)), img_h - 1))
+    pr_work = max(pl_work + 1, min(int(round(pr * s)), img_w))
+    pb_work = max(pt_work + 1, min(int(round(pb * s)), img_h))
+
+    crop = image.crop((pl_work, pt_work, pr_work, pb_work))
+    regions = ocr.recognize(_prepare_ocr_image(crop))
     offset = []
     for r in regions:
         x, y, w, h = r.bbox
-        offset.append(OCRResult(text=r.text, bbox=(x + pl, y + pt, w, h), confidence=r.confidence))
+        offset.append(
+            OCRResult(
+                text=r.text,
+                bbox=scale_bbox((x + pl_work, y + pt_work, w, h), inv),
+                confidence=r.confidence,
+            )
+        )
     return offset
 
 
@@ -133,11 +197,27 @@ def get_screen_representation() -> ScreenRepresentation:
     except Exception:  # noqa: BLE001 - window info is best-effort context
         window = None
 
+    work_image, inv = _prepare_work_image(image)
     detector = get_detector()
     ocr = get_ocr_engine()
 
-    visual_elements = detector.detect(image)
-    text_regions = _ocr_regions(ocr, image, window)
+    det_image = _prepare_detector_image(work_image)
+    visual_elements = detector.detect(det_image)
+    for e in visual_elements:
+        e.bbox = scale_bbox(e.bbox, inv)
+
+    text_regions = _ocr_regions(ocr, work_image, window, inv)
+
+    all_elements = list(visual_elements)
+    for region in text_regions:
+        all_elements.append(
+            UIElement(
+                type="text",
+                bbox=region.bbox,
+                confidence=region.confidence,
+                text=region.text,
+            )
+        )
 
     all_elements = list(visual_elements)
     for region in text_regions:

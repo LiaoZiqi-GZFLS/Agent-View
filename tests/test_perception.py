@@ -255,6 +255,100 @@ class _RecordingOCR:
         return [OCRResult(text="x", bbox=(5, 5, 10, 10), confidence=0.9)]
 
 
+# --- OpenCV preprocessing integration -------------------------------------
+
+class _FakeDetector:
+    """Returns one element whose bbox equals the image size so we can assert
+    the downscale has been undone."""
+
+    def __init__(self, bbox):
+        self.bbox = bbox
+
+    def detect(self, image):
+        return [UIElement(type="button", bbox=self.bbox, confidence=0.9, text="")]
+
+
+def test_preprocessing_restores_detector_bboxes_to_physical(monkeypatch, tmp_path):
+    import agent_controller.perception as perception
+    from agent_controller.perception import get_screen_representation
+
+    # 1920x1200 screen; with max_height=1080, inv = 1200/1080 = 1.111...
+    monkeypatch.setattr(perception.settings, "perception_preprocess_enabled", True)
+    monkeypatch.setattr(perception.settings, "perception_max_height", 1080)
+    monkeypatch.setattr(perception.settings, "perception_ocr_active_window_only", False)
+    monkeypatch.setattr(perception.settings, "perception_uia_controls", False)
+
+    fake_screen = Image.new("RGB", (1920, 1200), color="white")
+    # detector receives a 1728x1080 capped image and reports the full-image box
+    fake_detector = _FakeDetector(bbox=(0, 0, 1728, 1080))
+    monkeypatch.setattr(perception, "_capture_screen", lambda: fake_screen)
+    monkeypatch.setattr(perception, "get_active_window", lambda: None)
+    monkeypatch.setattr(perception, "get_detector", lambda: fake_detector)
+    # No real OCR needed: disable by returning empty
+    monkeypatch.setattr(perception, "get_ocr_engine", lambda: type("E", (), {"recognize": lambda self, image: []})())
+
+    rep = get_screen_representation()
+
+    assert len(rep.marked) == 1
+    # physical box must be restored to (0,0,1920,1200)
+    assert rep.marked[0].element.bbox == (0, 0, 1920, 1200)
+
+
+def test_preprocessing_restores_ocr_bboxes_to_physical(monkeypatch, tmp_path):
+    import agent_controller.perception as perception
+    from agent_controller.perception import get_screen_representation
+
+    monkeypatch.setattr(perception.settings, "perception_preprocess_enabled", True)
+    monkeypatch.setattr(perception.settings, "perception_max_height", 1080)
+    monkeypatch.setattr(perception.settings, "perception_ocr_active_window_only", False)
+    monkeypatch.setattr(perception.settings, "perception_uia_controls", False)
+
+    fake_screen = Image.new("RGB", (1920, 1200), color="white")
+    fake_ocr = _RecordingOCR()  # returns (5,5,10,10) on whatever image it sees
+    fake_detector = type("D", (), {"detect": lambda self, image: []})()
+
+    monkeypatch.setattr(perception, "_capture_screen", lambda: fake_screen)
+    monkeypatch.setattr(perception, "get_active_window", lambda: None)
+    monkeypatch.setattr(perception, "get_detector", lambda: fake_detector)
+    monkeypatch.setattr(perception, "get_ocr_engine", lambda: fake_ocr)
+
+    rep = get_screen_representation()
+
+    # OCR ran on the capped 1080p image; (5,5,10,10) scaled back by inv=1200/1080
+    assert len(rep.marked) == 1
+    inv = 1200 / 1080
+    x, y, w, h = rep.marked[0].element.bbox
+    assert (x, y, w, h) == (
+        int(round(5 * inv)),
+        int(round(5 * inv)),
+        int(round(10 * inv)),
+        int(round(10 * inv)),
+    )
+
+
+def test_preprocessing_disabled_is_identity(monkeypatch, tmp_path):
+    import agent_controller.perception as perception
+    from agent_controller.perception import get_screen_representation
+
+    monkeypatch.setattr(perception.settings, "perception_preprocess_enabled", False)
+    monkeypatch.setattr(perception.settings, "perception_ocr_active_window_only", False)
+    monkeypatch.setattr(perception.settings, "perception_uia_controls", False)
+
+    fake_screen = Image.new("RGB", (640, 480), color="white")
+    fake_ocr = _RecordingOCR()
+    fake_detector = type("D", (), {"detect": lambda self, image: []})()
+
+    monkeypatch.setattr(perception, "_capture_screen", lambda: fake_screen)
+    monkeypatch.setattr(perception, "get_active_window", lambda: None)
+    monkeypatch.setattr(perception, "get_detector", lambda: fake_detector)
+    monkeypatch.setattr(perception, "get_ocr_engine", lambda: fake_ocr)
+
+    rep = get_screen_representation()
+
+    # no downscale happened, so OCR bbox is returned verbatim
+    assert rep.marked[0].element.bbox == (5, 5, 10, 10)
+
+
 def test_crop_box_physical_scales_and_clamps():
     from agent_controller.perception import _crop_box_physical
 
