@@ -207,6 +207,10 @@ def test_async_enhance_updates_representation(monkeypatch):
     monkeypatch.setattr(perception.settings, "perception_uia_controls", False)
     monkeypatch.setattr(perception.settings, "perception_async_enhance_enabled", True)
     monkeypatch.setattr(perception.settings, "perception_container_min_area_ratio", 0.001)
+    # Pin UI-TARS off so Layer 2 is deterministic container-only work and does
+    # not depend on the ambient .env (an enabled UI-TARS source imports litellm
+    # in the worker thread, which flakes under pytest output capture).
+    monkeypatch.setattr(perception.settings, "grounding_uitars_enabled", False)
 
     # Draw a bordered panel so OpenCV container detection (Layer 2) finds a
     # container enclosing the detected button.
@@ -276,6 +280,9 @@ def test_async_enhance_uses_physical_coords_with_preprocessing(monkeypatch):
     monkeypatch.setattr(perception.settings, "perception_uia_controls", False)
     monkeypatch.setattr(perception.settings, "perception_async_enhance_enabled", True)
     monkeypatch.setattr(perception.settings, "perception_container_min_area_ratio", 0.001)
+    # Pin UI-TARS off so Layer 2 is deterministic container-only work (see
+    # test_async_enhance_updates_representation for why).
+    monkeypatch.setattr(perception.settings, "grounding_uitars_enabled", False)
 
     # 1920x2160 screen -> work image 960x1080, inv = 2.0 (a meaningful cap).
     panel = (200, 200, 600, 600)  # drawn in physical pixels
