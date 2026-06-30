@@ -255,6 +255,61 @@ def test_layer1_skips_qrcode_when_disabled(monkeypatch):
     assert calls == []
 
 
+def test_async_enhance_uses_physical_coords_with_preprocessing(monkeypatch):
+    """Layer 2 must bind in physical-pixel space even when the work image is
+    1080p-capped.
+
+    Regression for the bug where Layer 2 ran on the downscaled work image while
+    Layer 1 markup was already scaled back to physical pixels: on a >1080p
+    display the container came out in downscaled coordinates and either failed
+    internal-element validation or produced a mis-scaled bbox / click point.
+    """
+    import agent_controller.perception as perception
+    from PIL import Image, ImageDraw
+
+    from agent_controller.perception.containers import _iou
+
+    monkeypatch.setattr(perception.settings, "perception_qrcode_enabled", False)
+    monkeypatch.setattr(perception.settings, "perception_preprocess_enabled", True)
+    monkeypatch.setattr(perception.settings, "perception_max_height", 1080)
+    monkeypatch.setattr(perception.settings, "perception_ocr_active_window_only", False)
+    monkeypatch.setattr(perception.settings, "perception_uia_controls", False)
+    monkeypatch.setattr(perception.settings, "perception_async_enhance_enabled", True)
+    monkeypatch.setattr(perception.settings, "perception_container_min_area_ratio", 0.001)
+
+    # 1920x2160 screen -> work image 960x1080, inv = 2.0 (a meaningful cap).
+    panel = (200, 200, 600, 600)  # drawn in physical pixels
+
+    def _capture():
+        image = Image.new("RGB", (1920, 2160), "white")
+        x, y, w, h = panel
+        ImageDraw.Draw(image).rectangle(
+            [x, y, x + w, y + h], outline="black", width=6
+        )
+        return image
+
+    monkeypatch.setattr(perception, "_capture_screen", _capture)
+    monkeypatch.setattr(perception, "get_active_window", lambda: None)
+    # The detector output is scaled by inv (=2.0) back to physical pixels, so a
+    # work-space (125,125,60,30) button lands at physical (250,250,120,60),
+    # inside the physical panel.
+    monkeypatch.setattr(
+        perception,
+        "get_detector",
+        lambda: type("D", (), {"detect": lambda self, image: [UIElement(type="button", bbox=(125, 125, 60, 30), confidence=0.9)]})(),
+    )
+    monkeypatch.setattr(perception, "get_ocr_engine", lambda: type("E", (), {"recognize": lambda self, image: []})())
+
+    v1, future = perception.get_screen_representation_async()
+    v2 = future.result(timeout=5)
+
+    containers = [m for m in v2.marked if m.element.type == "container"]
+    assert containers, "Layer 2 should detect the drawn panel in physical space"
+    # The container bbox must overlap the PHYSICAL panel, not a downscaled copy
+    # (a downscaled container would sit at ~(100,100,300,300), IoU < 0.5).
+    assert any(_iou(c.element.bbox, panel) > 0.5 for c in containers)
+
+
 def test_all_new_flags_off_resembles_legacy_pipeline(monkeypatch):
     import agent_controller.perception as perception
     from PIL import Image

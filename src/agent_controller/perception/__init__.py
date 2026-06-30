@@ -280,15 +280,21 @@ def get_screen_representation_async() -> Tuple[ScreenRepresentation, concurrent.
         future.set_result(rep)
         return rep, future
 
-    # Capture a fresh screenshot for the slower Layer 2 sources.
+    # Capture a fresh *full-resolution* screenshot for the slower Layer 2
+    # sources. Layer 2 must run in PHYSICAL-pixel space because it binds against
+    # the Layer 1 markup, whose bboxes were already scaled back to physical
+    # pixels (detector/OCR/QR all apply ``scale_bbox(..., inv)``). Feeding the
+    # 1080p-capped work image here would put containers and UI-TARS click points
+    # in downscaled coordinates on displays taller than 1080p, mis-binding
+    # children and mis-placing clicks. OpenCV contour detection on a full-res
+    # frame is cheap and runs off the hot path, so we skip the cap entirely.
     try:
         image = _capture_screen()
-        work_image, _ = _prepare_work_image(image)
     except Exception:  # noqa: BLE001 - Layer 2 image is best-effort
-        work_image = None
+        image = None
 
     executor = concurrent.futures.ThreadPoolExecutor(max_workers=1)
-    future = executor.submit(_enhance_to_representation, rep, work_image)
+    future = executor.submit(_enhance_to_representation, rep, image)
     # Free the worker thread once the single task completes.
     executor.shutdown(wait=False)
     return rep, future

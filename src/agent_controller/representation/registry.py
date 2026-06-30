@@ -55,6 +55,8 @@ class ElementRegistry:
             "window_button": "wbtn",
             "slider": "sld",
             "scrollable": "scroll_area",
+            "container": "container",
+            "qrcode": "qr",
         }
         return mapping.get(element_type, "el")
 
