@@ -83,6 +83,22 @@ class Settings(BaseSettings):
     # binarization can hurt deep-learning OCR on many real UIs.
     perception_ocr_binarize: bool = False
 
+    # Layer 1: QR-code detection
+    perception_qrcode_enabled: bool = True
+
+    # Layer 2: async enhancement master switch
+    perception_async_enhance_enabled: bool = True
+
+    # Layer 2: UI-TARS binding
+    perception_uitars_add_new_elements: bool = False  # conservative default
+
+    # Layer 2: OpenCV container filtering
+    perception_container_min_area_ratio: float = 0.001
+    perception_container_max_area_ratio: float = 0.80
+    perception_container_min_aspect: float = 0.1
+    perception_container_max_aspect: float = 10.0
+    perception_container_min_edge_ratio: float = 0.30
+
     # OmniParser
     omniparser_weights_dir: str = "weights"
     omniparser_enable_caption: bool = False

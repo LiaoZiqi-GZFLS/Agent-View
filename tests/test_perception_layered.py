@@ -1,4 +1,17 @@
+from agent_controller.config import Settings
 from agent_controller.perception.detector import UIElement
+
+
+def test_new_perception_flags_exist_and_defaults():
+    s = Settings()
+    assert s.perception_qrcode_enabled is True
+    assert s.perception_async_enhance_enabled is True
+    assert s.perception_uitars_add_new_elements is False
+    assert s.perception_container_min_area_ratio == 0.001
+    assert s.perception_container_max_area_ratio == 0.80
+    assert s.perception_container_min_aspect == 0.1
+    assert s.perception_container_max_aspect == 10.0
+    assert s.perception_container_min_edge_ratio == 0.30
 
 
 def test_uielement_has_parent_id_and_meta_defaults():
