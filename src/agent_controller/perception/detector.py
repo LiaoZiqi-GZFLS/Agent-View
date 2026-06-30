@@ -1,6 +1,6 @@
 from abc import ABC, abstractmethod
-from dataclasses import dataclass
-from typing import List, Optional, Tuple
+from dataclasses import dataclass, field
+from typing import Any, Dict, List, Optional, Tuple
 
 from PIL import Image
 
@@ -18,12 +18,18 @@ class UIElement:
             "checked", 'value="hello"', "v=62%"). Populated by UIA augmentation
             for stateful native controls; empty for everything else. Rendered
             into the markup as a ``[state]`` segment.
+        parent_id: Optional ID of the container element this element is nested
+            within (e.g. a layout container). ``None`` when unknown / top-level.
+        meta: Arbitrary per-element metadata bag (e.g. a precomputed
+            ``click_point``). Defaults to an empty dict.
     """
     type: str
     bbox: Tuple[int, int, int, int]
     confidence: float
     text: str = ""
     state: str = ""
+    parent_id: Optional[str] = None
+    meta: Dict[str, Any] = field(default_factory=dict)
 
 
 class BaseDetector(ABC):
