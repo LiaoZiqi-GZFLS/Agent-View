@@ -219,17 +219,6 @@ def get_screen_representation() -> ScreenRepresentation:
             )
         )
 
-    all_elements = list(visual_elements)
-    for region in text_regions:
-        all_elements.append(
-            UIElement(
-                type="text",
-                bbox=region.bbox,
-                confidence=region.confidence,
-                text=region.text,
-            )
-        )
-
     # Augment with native UIA controls (scrollbars, window buttons, sliders)
     # that the visual path misses. Best-effort and Windows-only: a non-Windows
     # host or any error yields no extra elements and never breaks the screenshot.
