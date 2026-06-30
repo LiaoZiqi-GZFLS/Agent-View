@@ -50,7 +50,7 @@ def denoise_light(image: Image.Image) -> Image.Image:
 def preprocess_for_ocr(image: Image.Image, binarize: bool) -> Image.Image:
     """OCR branch preprocessing.
 
-    Always converts BGR->grayscale and applies a light Gaussian blur to
+    Always converts RGB to grayscale and applies a light Gaussian blur to
     suppress screen noise. If ``binarize`` is true, also applies adaptive
     threshold + invert and an opening morph to remove fine specks.
 

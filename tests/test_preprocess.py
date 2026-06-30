@@ -79,5 +79,9 @@ def test_scale_bbox_rounds_and_multiplies():
     assert scale_bbox((3, 3, 3, 3), 2.0) == (6, 6, 6, 6)
 
 
+def test_scale_bbox_rounds_fractional_factor():
+    assert scale_bbox((10, 20, 30, 40), 4.0 / 3.0) == (13, 27, 40, 53)
+
+
 def test_scale_bbox_noop_at_factor_one():
     assert scale_bbox((7, 8, 9, 10), 1.0) == (7, 8, 9, 10)
