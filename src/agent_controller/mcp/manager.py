@@ -51,6 +51,22 @@ class McpManager:
             else:
                 cmd = ["npx", "-y", "firecrawl-mcp"]
             await self._start_server("firecrawl", cmd, env)
+        if settings.mcp_open_websearch_enabled:
+            env = dict(os.environ)
+            env["MODE"] = "stdio"
+            if settings.open_websearch_default_engine:
+                env["DEFAULT_SEARCH_ENGINE"] = settings.open_websearch_default_engine
+            if settings.open_websearch_allowed_engines:
+                env["ALLOWED_SEARCH_ENGINES"] = settings.open_websearch_allowed_engines
+            if settings.open_websearch_use_proxy:
+                env["USE_PROXY"] = "true"
+                if settings.open_websearch_proxy_url:
+                    env["PROXY_URL"] = settings.open_websearch_proxy_url
+            if sys.platform == "win32":
+                cmd = ["cmd", "/c", "npx", "-y", "open-websearch@latest"]
+            else:
+                cmd = ["npx", "-y", "open-websearch@latest"]
+            await self._start_server("open_websearch", cmd, env)
 
     async def _start_server(self, name: str, cmd: list, env: Optional[dict] = None) -> None:
         client = McpClient(name)
