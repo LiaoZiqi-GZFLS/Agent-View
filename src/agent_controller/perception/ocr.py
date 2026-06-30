@@ -1,8 +1,12 @@
+import logging
 from dataclasses import dataclass
-from typing import List, Tuple
+from typing import List, Optional, Tuple
 
 import numpy as np
 from PIL import Image
+
+
+logger = logging.getLogger(__name__)
 
 
 def _bbox_from_polygon(points):
@@ -27,8 +31,10 @@ class BaseOCREngine:
 
 
 class EasyOCREngine(BaseOCREngine):
-    def __init__(self):
+    def __init__(self, force_device: Optional[str] = None):
         self._reader = None
+        # force_device is accepted for API symmetry; EasyOCR is always CPU here.
+        self._force_device = force_device
 
     def _lazy_init(self):
         if self._reader is None:
@@ -105,8 +111,9 @@ def _parse_paddle_results(raw) -> List[OCRResult]:
 
 
 class PaddleOCREngine(BaseOCREngine):
-    def __init__(self):
+    def __init__(self, force_device: Optional[str] = None):
         self._ocr = None
+        self._force_device = force_device
 
     def _resolve_device(self) -> str:
         """Resolve the OCR device from settings, degrading to CPU when no GPU.
@@ -150,7 +157,7 @@ class PaddleOCREngine(BaseOCREngine):
             os.environ["FLAGS_enable_pir_api"] = "0"
             os.environ["FLAGS_use_mkldnn"] = "0"
 
-            device = self._resolve_device()
+            device = self._force_device or self._resolve_device()
             if device == "gpu":
                 # Only ~free VRAM may be available (the vision servers hold the
                 # rest), and paddle's default allocator pre-reserves a large
@@ -193,14 +200,14 @@ class PaddleOCREngine(BaseOCREngine):
                 # hits an unimplemented onednn attribute conversion (the legacy
                 # ``FLAGS_use_mkldnn`` env flag is ignored by this path).
                 self._ocr = PaddleOCR(device=device, enable_mkldnn=False, **common)
-            except Exception as exc:  # noqa: BLE001
-                # GPU construction can fail (no wheel CUDA, OOM); retry on CPU so
-                # OCR still works. Also covers the PaddleOCR 2.x signature.
+            except Exception:
+                # When force_device="gpu", do NOT fall back to CPU here; let the
+                # auto-backend resolver catch the failure and try EasyOCR instead.
+                if self._force_device == "gpu":
+                    raise
                 if device == "gpu":
-                    import logging
-
-                    logging.getLogger(__name__).warning(
-                        "PaddleOCR GPU init failed (%s); falling back to CPU", exc
+                    logger.warning(
+                        "PaddleOCR GPU init failed; falling back to CPU"
                     )
                 try:
                     self._ocr = PaddleOCR(device="cpu", enable_mkldnn=False, **common)
@@ -225,21 +232,70 @@ class PaddleOCREngine(BaseOCREngine):
 _ENGINE_CACHE: dict[str, BaseOCREngine] = {}
 
 
+def _probe_engine(engine: BaseOCREngine) -> bool:
+    """Force a lazy engine to initialize by running it on a tiny probe image.
+
+    Returns True if the engine survives construction + one inference. This lets
+    the auto backend pick the first healthy engine up front, so the agent loop
+    never pays a cold-start timeout on a broken backend.
+    """
+    probe = Image.new("RGB", (32, 32), "white")
+    try:
+        engine.recognize(probe)
+        return True
+    except Exception as exc:  # noqa: BLE001 - probe is best-effort
+        logger.warning("OCR engine probe failed: %s", exc)
+        return False
+
+
+def _resolve_auto_backend() -> BaseOCREngine:
+    """Pick the first working OCR backend in priority order.
+
+    Order: GPU PaddleOCR -> CPU EasyOCR -> CPU PaddleOCR. The GPU paddle probe
+    uses ``force_device="gpu"`` and therefore does *not* silently fall back to
+    CPU inside PaddleOCREngine; if it raises (no CUDA, OOM, WinError 127 DLL
+    collision, etc.) we jump to EasyOCR, keeping the CPU path away from paddle
+    when possible.
+    """
+    candidates = [
+        ("paddleocr-gpu", lambda: PaddleOCREngine(force_device="gpu")),
+        ("easyocr-cpu", EasyOCREngine),
+        ("paddleocr-cpu", lambda: PaddleOCREngine(force_device="cpu")),
+    ]
+    for name, factory in candidates:
+        try:
+            engine = factory()
+            if _probe_engine(engine):
+                logger.info("Auto-selected OCR backend: %s", name)
+                return engine
+        except Exception as exc:  # noqa: BLE001 - backend probe is best-effort
+            logger.warning("OCR backend '%s' failed to initialize: %s", name, exc)
+    logger.error("All OCR backends failed; returning unprobed EasyOCREngine")
+    return EasyOCREngine()
+
+
 def get_ocr_engine(backend: str | None = None) -> BaseOCREngine:
     """Return a cached OCR engine instance based on the backend or settings.
 
-    Defaults to PaddleOCR; EasyOCR is the explicit opt-in. The engine is
-    memoized per backend at module level so the heavy model is built only once
-    per process — re-creating a ``PaddleOCREngine`` on every screenshot would
-    rebuild the PP-OCRv6 models each call (a >30s cold start that trips the code
-    sandbox timeout). Call :func:`warmup_perception` once at startup to pay that
-    cold start outside the agent loop.
+    ``backend`` can be ``"auto"`` (default), ``"paddleocr"``, or ``"easyocr"``.
+    ``"auto"`` probes GPU PaddleOCR, then CPU EasyOCR, then CPU PaddleOCR, and
+    caches the first survivor so the heavy model cold start happens once.
+
+    The engine is memoized per backend at module level so the heavy model is
+    built only once per process — re-creating a ``PaddleOCREngine`` on every
+    screenshot would rebuild the PP-OCRv6 models each call (a >30s cold start
+    that trips the code-sandbox timeout). Call :func:`warmup_perception` once at
+    startup to pay that cold start outside the agent loop.
     """
     from agent_controller.config import settings
+
     backend = backend or settings.ocr_backend
     cached = _ENGINE_CACHE.get(backend)
     if cached is not None:
         return cached
-    engine: BaseOCREngine = EasyOCREngine() if backend == "easyocr" else PaddleOCREngine()
+    if backend == "auto":
+        engine = _resolve_auto_backend()
+    else:
+        engine = EasyOCREngine() if backend == "easyocr" else PaddleOCREngine()
     _ENGINE_CACHE[backend] = engine
     return engine
