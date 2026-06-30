@@ -236,3 +236,30 @@ def test_scrollable_element_gets_scroll_area_prefix_and_state():
     assert "[scroll_area_1] scrollable" in markup
     assert '"内容区"' in markup
     assert "[v=62%]" in markup
+
+
+def test_formatter_indents_children_under_container():
+    from agent_controller.perception.detector import UIElement
+    from agent_controller.representation.formatter import ScreenRepresentation
+    outer = UIElement(type="container", bbox=(0, 0, 300, 300), confidence=0.6)
+    btn = UIElement(type="button", bbox=(50, 50, 60, 30), confidence=0.9)
+    rep = ScreenRepresentation([outer, btn])
+    # Bind the button to the container's assigned id, then re-render.
+    container_m = next(m for m in rep.marked if m.element.type == "container")
+    btn_m = next(m for m in rep.marked if m.element.type == "button")
+    btn_m.element.parent_id = container_m.element_id
+    markup = rep.to_markup()
+    lines = markup.splitlines()
+    btn_line = next(l for l in lines if btn_m.element_id in l)
+    assert btn_line.startswith("  ")  # child is indented
+    assert "container" in markup and "button" in markup
+
+
+def test_formatter_renders_qrcode():
+    from agent_controller.perception.detector import UIElement
+    from agent_controller.representation.formatter import ScreenRepresentation
+    qr = UIElement(type="qrcode", bbox=(10, 10, 80, 80), confidence=0.95, text="hello")
+    rep = ScreenRepresentation([qr])
+    markup = rep.to_markup()
+    assert "qrcode" in markup
+    assert "hello" in markup
