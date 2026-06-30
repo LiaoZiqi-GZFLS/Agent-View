@@ -14,6 +14,7 @@ from agent_controller.perception.ocr import (
     _resolve_auto_backend,
 )
 from agent_controller.perception.detector import UIDetector, UIElement
+from agent_controller.perception.preprocess import scale_bbox
 
 
 def test_capture_returns_pil_image():
@@ -346,10 +347,37 @@ def test_preprocessing_disabled_is_identity(monkeypatch, tmp_path):
     rep = get_screen_representation()
 
     # no downscale happened, so OCR bbox is returned verbatim
+    assert len(rep.marked) == 1
     assert rep.marked[0].element.bbox == (5, 5, 10, 10)
 
 
-def test_crop_box_physical_scales_and_clamps():
+def test_ocr_regions_crops_and_offsets_with_preprocessing(monkeypatch):
+    import agent_controller.perception as perception
+    from agent_controller.action.scaling import CoordinateScaler
+
+    monkeypatch.setattr(perception.settings, "perception_preprocess_enabled", True)
+    monkeypatch.setattr(perception.settings, "perception_ocr_binarize", False)
+    monkeypatch.setattr(perception.settings, "perception_ocr_active_window_only", True)
+    # Pin scale to 1.0 so the crop box equals the logical rect.
+    monkeypatch.setattr(
+        CoordinateScaler, "detect", classmethod(lambda cls: CoordinateScaler(scale=1.0))
+    )
+
+    # Physical 2160x1440 -> work 1620x1080, inv = 4/3.
+    image = Image.new("RGB", (1620, 1080), "white")
+    ocr = _RecordingOCR()
+    out = perception._ocr_regions(
+        ocr, image, _FakeWindow("Calc", (100, 100, 400, 300)), inv=4.0 / 3.0
+    )
+
+    # Crop in work space: (75, 75) -> (375, 300) => size (300, 225).
+    assert ocr.seen_size == (300, 225)
+    # (5, 5, 10, 10) inside the crop is offset, then scaled back by inv.
+    s = 3.0 / 4.0
+    pl_work = int(round(100 * s))
+    pt_work = int(round(100 * s))
+    expected = scale_bbox((5 + pl_work, 5 + pt_work, 10, 10), 4.0 / 3.0)
+    assert out[0].bbox == expected
     from agent_controller.perception import _crop_box_physical
 
     # scale 1.5: logical (100,50,200,100) -> physical (150,75,450,225)
