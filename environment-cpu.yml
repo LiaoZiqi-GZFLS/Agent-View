@@ -1,0 +1,9 @@
+name: agent-controller-cpu
+channels:
+  - conda-forge
+  - defaults
+dependencies:
+  - python=3.13
+  - pip
+  - pip:
+      - .[all-cpu]
