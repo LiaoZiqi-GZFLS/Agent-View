@@ -8,7 +8,10 @@ import pytest
 from scripts.build_bundle import (
     NODE_SHA256,
     NODE_VERSION,
+    NodeIntegrityError,
+    NpmCacheError,
     ShasumsFetchError,
+    VisionAssetError,
     _parse_shasums,
     _sha256_of,
     copy_vision_assets,
@@ -33,7 +36,7 @@ def test_render_template_replaces_placeholders(tmp_path):
 
 def test_copy_vision_assets_requires_env_vars(monkeypatch, tmp_path):
     monkeypatch.delenv("VISION_GROUNDING_GGUF", raising=False)
-    with pytest.raises(SystemExit):
+    with pytest.raises(VisionAssetError):
         copy_vision_assets(tmp_path)
 
 
@@ -70,6 +73,7 @@ def test_cli_no_caption_flag(monkeypatch):
 
     monkeypatch.setattr("scripts.build_bundle.build_bundle", fake_build_bundle)
     monkeypatch.setattr("scripts.build_bundle.shutil.which", lambda tool: "/usr/bin/" + tool)
+    monkeypatch.setattr("scripts.build_bundle.sys.platform", "win32")
 
     main(["--profile", "cpu", "--output", "/tmp/out", "--no-caption"])
     assert called["caption"] is False
@@ -79,15 +83,22 @@ def test_cli_skip_vision_rejected_for_cpu(monkeypatch):
     monkeypatch.setattr(
         "scripts.build_bundle.shutil.which", lambda tool: "/usr/bin/" + tool
     )
+    monkeypatch.setattr("scripts.build_bundle.sys.platform", "win32")
     with pytest.raises(SystemExit):
         main(["--profile", "cpu", "--skip-vision"])
+
+
+def test_cli_rejects_non_windows(monkeypatch):
+    monkeypatch.setattr("scripts.build_bundle.sys.platform", "linux")
+    with pytest.raises(SystemExit):
+        main(["--profile", "cpu"])
 
 
 def test_warm_npx_cache_warms_both_packages(tmp_path, monkeypatch):
     calls = []
 
-    def fake_run(cmd, **kwargs):
-        calls.append(cmd)
+    def fake_run(cmd, env=None, **kwargs):
+        calls.append((cmd, env))
         class _R:
             returncode = 0
             stderr = ""
@@ -95,9 +106,11 @@ def test_warm_npx_cache_warms_both_packages(tmp_path, monkeypatch):
 
     monkeypatch.setattr("scripts.build_bundle.subprocess.run", fake_run)
     warm_npx_cache(tmp_path)
-    pkg_args = [c[-1] for c in calls]
+    pkg_args = [c[0][-1] for c in calls]
     assert f"open-websearch@{OPEN_WEBSEARCH_VERSION}" in pkg_args
     assert f"firecrawl-mcp@{FIRECRAWL_MCP_VERSION}" in pkg_args
+    for _, env in calls:
+        assert env["npm_config_cache"] == str(tmp_path / "npm-cache")
 
 
 def test_warm_npx_cache_failure_is_fatal(tmp_path, monkeypatch):
@@ -108,7 +121,7 @@ def test_warm_npx_cache_failure_is_fatal(tmp_path, monkeypatch):
         return _R()
 
     monkeypatch.setattr("scripts.build_bundle.subprocess.run", fake_run)
-    with pytest.raises(SystemExit):
+    with pytest.raises(NpmCacheError):
         warm_npx_cache(tmp_path)
 
 
@@ -143,7 +156,7 @@ def test_download_portable_node_hash_mismatch(tmp_path, monkeypatch, dummy_node_
         "scripts.build_bundle._fetch_shasums",
         lambda v: {f"node-v{NODE_VERSION}-win-x64.zip": "deadbeef"},
     )
-    with pytest.raises(SystemExit):
+    with pytest.raises(NodeIntegrityError):
         download_portable_node(tmp_path)
 
 
@@ -182,7 +195,7 @@ def test_download_portable_node_constant_mismatch(tmp_path, monkeypatch, dummy_n
         "scripts.build_bundle._fetch_shasums",
         lambda v: {f"node-v{NODE_VERSION}-win-x64.zip": real_hash},
     )
-    with pytest.raises(SystemExit):
+    with pytest.raises(NodeIntegrityError):
         download_portable_node(tmp_path)
 
 
@@ -197,3 +210,29 @@ def test_download_portable_node_shasums_fetch_failure(tmp_path, monkeypatch, dum
     download_portable_node(tmp_path)
     assert (tmp_path / "node" / "README.txt").read_text() == "node"
     assert "proceeding with pinned constant only" in capsys.readouterr().err
+
+
+def test_download_portable_node_cleans_zip_on_error(tmp_path, monkeypatch, dummy_node_zip):
+    zip_path, real_hash, fake_download = dummy_node_zip
+    monkeypatch.setattr("scripts.build_bundle._download_file", fake_download)
+    monkeypatch.setattr("scripts.build_bundle.NODE_SHA256", "deadbeef")
+    monkeypatch.setattr(
+        "scripts.build_bundle._fetch_shasums",
+        lambda v: {f"node-v{NODE_VERSION}-win-x64.zip": real_hash},
+    )
+    with pytest.raises(NodeIntegrityError):
+        download_portable_node(tmp_path)
+    assert not (tmp_path / "node.zip").exists()
+
+
+def test_copy_vision_assets_rejects_duplicate_basenames(tmp_path, monkeypatch):
+    a = tmp_path / "a" / "model.gguf"
+    b = tmp_path / "b" / "model.gguf"
+    a.parent.mkdir()
+    b.parent.mkdir()
+    a.write_text("a")
+    b.write_text("b")
+    monkeypatch.setenv("VISION_GROUNDING_GGUF", str(a))
+    monkeypatch.setenv("VISION_LOOK_GGUF", str(b))
+    with pytest.raises(VisionAssetError):
+        copy_vision_assets(tmp_path)

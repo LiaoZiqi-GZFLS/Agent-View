@@ -41,6 +41,18 @@ class ShasumsFetchError(Exception):
     """Raised when the nodejs.org SHASUMS256.txt cannot be fetched/parsed."""
 
 
+class NodeIntegrityError(Exception):
+    """Raised when the downloaded Node zip fails the SHA256 integrity check."""
+
+
+class NpmCacheError(Exception):
+    """Raised when warming the npm cache fails."""
+
+
+class VisionAssetError(Exception):
+    """Raised when a required GPU vision asset is missing or invalid."""
+
+
 def ensure_dir(path: Path) -> Path:
     path.mkdir(parents=True, exist_ok=True)
     return path
@@ -56,14 +68,17 @@ def _sha256_of(path: Path) -> str:
 
 def _download_file(url: str, dest: Path, timeout: int = 300):
     part = dest.with_suffix(dest.suffix + ".part")
-    with urllib.request.urlopen(url, timeout=timeout) as resp:
-        with open(part, "wb") as f:
-            while True:
-                chunk = resp.read(8192)
-                if not chunk:
-                    break
-                f.write(chunk)
-    os.replace(part, dest)
+    try:
+        with urllib.request.urlopen(url, timeout=timeout) as resp:
+            with open(part, "wb") as f:
+                while True:
+                    chunk = resp.read(8192)
+                    if not chunk:
+                        break
+                    f.write(chunk)
+        os.replace(part, dest)
+    finally:
+        part.unlink(missing_ok=True)
 
 
 def _parse_shasums(text: str) -> dict:
@@ -97,7 +112,7 @@ def download_portable_node(bundle_root: Path):
 
         actual_hash = _sha256_of(node_zip)
         if actual_hash.lower() != NODE_SHA256.lower():
-            raise SystemExit(
+            raise NodeIntegrityError(
                 f"Node zip SHA256 mismatch with pinned constant: expected {NODE_SHA256}, got {actual_hash}"
             )
 
@@ -114,7 +129,7 @@ def download_portable_node(bundle_root: Path):
         expected_hash = shasums.get(f"node-v{NODE_VERSION}-win-x64.zip")
         if expected_hash:
             if actual_hash.lower() != expected_hash.lower():
-                raise SystemExit(
+                raise NodeIntegrityError(
                     f"Node zip SHA256 mismatch with nodejs.org SHASUMS: expected {expected_hash}, got {actual_hash}"
                 )
         elif shasums:
@@ -150,7 +165,7 @@ def warm_npx_cache(bundle_root: Path):
             text=True,
         )
         if result.returncode != 0:
-            raise SystemExit(
+            raise NpmCacheError(
                 f"Failed to warm npm cache for {pkg}: {result.stderr}"
             )
 
@@ -186,18 +201,19 @@ def copy_vision_assets(bundle_root: Path) -> dict:
         "LLAMA_SERVER_BIN": llama_dir,
     }
     result = {}
-    seen_names = set()
+    seen_names: dict = {}
     for env_name, dest in files.items():
         src = os.environ.get(env_name)
         if not src:
-            raise SystemExit(f"Missing env var {env_name} for GPU bundle")
+            raise VisionAssetError(f"Missing env var {env_name} for GPU bundle")
         src_path = Path(src)
         if not src_path.exists():
-            raise SystemExit(f"Vision asset not found: {src_path}")
+            raise VisionAssetError(f"Vision asset not found: {src_path}")
         name = src_path.name
-        if name in seen_names:
-            raise SystemExit(f"Duplicate vision asset basename would collide: {name}")
-        seen_names.add(name)
+        dest_seen = seen_names.setdefault(dest, set())
+        if name in dest_seen:
+            raise VisionAssetError(f"Duplicate vision asset basename would collide: {name}")
+        dest_seen.add(name)
         shutil.copy(src_path, dest / name)
         result[env_name] = name
     return result
@@ -300,6 +316,9 @@ def main(argv=None):
     )
     args = parser.parse_args(argv)
 
+    if sys.platform != "win32":
+        parser.error("This build script only supports Windows bundles")
+
     if args.skip_vision and args.profile != "gpu":
         parser.error("--skip-vision is only meaningful for the gpu profile")
 
@@ -307,8 +326,11 @@ def main(argv=None):
         if shutil.which(tool) is None:
             raise SystemExit(f"Required tool not found in PATH: {tool}")
 
-    zip_path = build_bundle(args.profile, args.output, skip_vision=args.skip_vision, caption=args.caption)
-    print("Built", zip_path)
+    try:
+        zip_path = build_bundle(args.profile, args.output, skip_vision=args.skip_vision, caption=args.caption)
+    except (NodeIntegrityError, NpmCacheError, VisionAssetError) as exc:
+        raise SystemExit(f"Bundle build failed: {exc}") from exc
+    print(f"Built {zip_path}")
     return 0
 
 

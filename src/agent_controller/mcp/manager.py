@@ -52,9 +52,9 @@ class McpManager:
             if settings.firecrawl_api_url:
                 env["FIRECRAWL_API_URL"] = settings.firecrawl_api_url
             if sys.platform == "win32":
-                cmd = ["cmd", "/c", "npx", "-y", f"firecrawl-mcp@{FIRECRAWL_MCP_VERSION}"]
+                cmd = ["cmd", "/c", "npx", "--prefer-offline", "-y", f"firecrawl-mcp@{FIRECRAWL_MCP_VERSION}"]
             else:
-                cmd = ["npx", "-y", f"firecrawl-mcp@{FIRECRAWL_MCP_VERSION}"]
+                cmd = ["npx", "--prefer-offline", "-y", f"firecrawl-mcp@{FIRECRAWL_MCP_VERSION}"]
             await self._start_server("firecrawl", cmd, env)
         if settings.mcp_open_websearch_enabled:
             env = dict(os.environ)
@@ -68,9 +68,9 @@ class McpManager:
                 if settings.open_websearch_proxy_url:
                     env["PROXY_URL"] = settings.open_websearch_proxy_url
             if sys.platform == "win32":
-                cmd = ["cmd", "/c", "npx", "-y", f"open-websearch@{OPEN_WEBSEARCH_VERSION}"]
+                cmd = ["cmd", "/c", "npx", "--prefer-offline", "-y", f"open-websearch@{OPEN_WEBSEARCH_VERSION}"]
             else:
-                cmd = ["npx", "-y", f"open-websearch@{OPEN_WEBSEARCH_VERSION}"]
+                cmd = ["npx", "--prefer-offline", "-y", f"open-websearch@{OPEN_WEBSEARCH_VERSION}"]
             await self._start_server("open_websearch", cmd, env)
 
     async def _start_server(self, name: str, cmd: list, env: Optional[dict] = None) -> None:

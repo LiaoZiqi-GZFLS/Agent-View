@@ -125,6 +125,7 @@ async def test_manager_starts_open_websearch_with_engine_and_proxy_env():
     assert "open_websearch" in manager._servers
     cmd, env = mock_client.connect.await_args.args
     assert f"open-websearch@{OPEN_WEBSEARCH_VERSION}" in cmd
+    assert "--prefer-offline" in cmd
     assert env["MODE"] == "stdio"
     assert env["DEFAULT_SEARCH_ENGINE"] == "baidu"
     assert env["ALLOWED_SEARCH_ENGINES"] == "bing,baidu"
