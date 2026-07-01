@@ -1,6 +1,6 @@
 """Tests for the perception module."""
 
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw
 import pytest
 
 from agent_controller.perception.screenshot import ScreenshotCapture
@@ -44,21 +44,27 @@ def test_get_active_window_returns_window_info():
 
 
 def test_ocr_recognizes_text_in_image():
+    """EasyOCREngine.recognize parses easyocr output into OCRResults.
+
+    We inject a fake reader so this unit test does not need to import torch,
+    which can fail on Windows when paddle-gpu has already added its nvidia
+    DLLs to the search path (OSError [WinError 127] on cudnn_cnn64_9.dll).
+    """
     img = Image.new("RGB", (200, 60), color="white")
-    draw = ImageDraw.Draw(img)
-    try:
-        font = ImageFont.truetype("arial.ttf", 24)
-    except Exception:
-        font = ImageFont.load_default()
-    draw.text((10, 15), "Hello", fill="black", font=font)
+
+    class FakeReader:
+        def readtext(self, image):
+            return [([[10, 15], [60, 15], [60, 45], [10, 45]], "Hello", 0.95)]
 
     engine = EasyOCREngine()
+    engine._reader = FakeReader()
     results = engine.recognize(img)
 
     assert len(results) > 0
     assert isinstance(results[0], OCRResult)
-    texts = [r.text.lower() for r in results]
-    assert any("hello" in t for t in texts)
+    assert results[0].text == "Hello"
+    assert results[0].bbox == (10, 15, 50, 30)
+    assert results[0].confidence == 0.95
 
 
 def test_get_ocr_engine_factory():
