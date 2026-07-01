@@ -28,8 +28,12 @@ class Settings(BaseSettings):
     # Applied to every litellm call (Manager/Reflection/skill-extraction) and to
     # the agent's LiteLLMModel. timeout is per-call seconds (0 => no timeout,
     # litellm default); num_retries caps automatic retries (0 => none).
-    llm_timeout: int = 120
+    llm_timeout: int = 60
     llm_num_retries: int = 1
+
+    # Local-only model cost map: avoids litellm blocking startup while fetching
+    # https://raw.githubusercontent.com/BerriAI/litellm/main/...
+    litellm_local_model_cost_map: bool = True
 
     # Vision LLM (fallback)
     vision_model: str = ""

@@ -7,6 +7,20 @@ Usage:
     python -m agent_controller.cli context
 """
 
+import os
+
+# Local-only litellm model cost map. Set before any import of litellm/smolagents
+# so startup never blocks on fetching GitHub raw.githubusercontent content.
+from agent_controller.config import settings
+
+if getattr(settings, "litellm_local_model_cost_map", True):
+    os.environ["LITELLM_LOCAL_MODEL_COST_MAP"] = "True"
+
+# Bundle ccache so PaddlePaddle/PaddleOCR can find it without a system install.
+_CCACHE_DIR = os.path.join(os.path.dirname(__file__), "..", "..", "tools", "ccache")
+if os.path.isdir(_CCACHE_DIR):
+    os.environ["PATH"] = _CCACHE_DIR + os.pathsep + os.environ.get("PATH", "")
+
 import argparse
 import asyncio
 import sys
