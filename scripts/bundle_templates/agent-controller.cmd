@@ -1,5 +1,5 @@
 @echo off
-setlocal EnableDelayedExpansion
+setlocal
 
 rem Resolve bundle root to the directory containing this script.
 set "AGENT_CONTROLLER_HOME=%~dp0"
@@ -22,6 +22,10 @@ if not exist "%AGENT_CONTROLLER_HOME%\env\.unpacked" (
 rem Seed a user-editable .env from the template if none exists.
 if not exist "%AGENT_CONTROLLER_HOME%\.env" (
     copy "%AGENT_CONTROLLER_HOME%\.env.example" "%AGENT_CONTROLLER_HOME%\.env" >nul
+    if errorlevel 1 (
+        echo Failed to create %AGENT_CONTROLLER_HOME%\.env from template.
+        exit /b 1
+    )
     echo Created %AGENT_CONTROLLER_HOME%\.env from template.
     echo Please edit it and set your LLM_API_KEY before running again.
     exit /b 0
