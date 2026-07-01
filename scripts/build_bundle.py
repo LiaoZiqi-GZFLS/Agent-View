@@ -247,6 +247,8 @@ def warm_npx_cache(bundle_root: Path):
 
 
 def download_weights(bundle_root: Path, profile: str, caption: bool):
+    if profile not in {"cpu", "gpu"}:
+        raise ValueError(f"Invalid profile: {profile!r}; must be 'cpu' or 'gpu'")
     download_script = REPO_ROOT / "scripts" / "download_omniparser_weights.py"
     cmd = [
         str(bundle_root / "env" / "python.exe"),
@@ -311,9 +313,10 @@ def _inject_gpu_env_example(bundle_root: Path):
     lines = text.splitlines()
     out = []
     for line in lines:
-        if line.startswith("VISION_BASE_URL="):
+        key = line.strip().split("=", 1)[0]
+        if key == "VISION_BASE_URL":
             out.append("VISION_BASE_URL=http://localhost:8001/v1")
-        elif line.startswith("GROUNDING_UITARS_BASE_URL="):
+        elif key == "GROUNDING_UITARS_BASE_URL":
             out.append("GROUNDING_UITARS_BASE_URL=http://localhost:8000/v1")
         else:
             out.append(line)

@@ -310,6 +310,11 @@ def test_download_weights_gpu_does_not_pass_no_detect(tmp_path, monkeypatch):
     assert not any("--no-detect" in c for c in calls)
 
 
+def test_download_weights_rejects_invalid_profile(tmp_path, monkeypatch):
+    with pytest.raises(ValueError, match="Invalid profile"):
+        download_weights(tmp_path, "foo", caption=True)
+
+
 def test_build_bundle_gpu_env_example_sets_localhost_vision_urls(tmp_path, monkeypatch):
     monkeypatch.setattr("scripts.build_bundle.run", lambda *a, **k: None)
     monkeypatch.setattr("scripts.build_bundle.shutil.unpack_archive", lambda *a, **k: None)
@@ -338,6 +343,29 @@ def test_build_bundle_cpu_env_example_does_not_set_localhost_vision_urls(tmp_pat
         env_example = zf.read("agent-controller-cpu-win64/.env.example").decode("utf-8")
     assert "VISION_BASE_URL=http://localhost:8001/v1" not in env_example
     assert "GROUNDING_UITARS_BASE_URL=http://localhost:8000/v1" not in env_example
+
+
+def test_inject_gpu_env_example_handles_comments_and_blanks(tmp_path):
+    from scripts.build_bundle import _inject_gpu_env_example
+
+    bundle_root = tmp_path / "bundle"
+    bundle_root.mkdir()
+    env_path = bundle_root / ".env.example"
+    env_path.write_text(
+        "\n"
+        "# Vision endpoints\n"
+        " VISION_BASE_URL=https://example.com/v1\n"
+        "\n"
+        "  GROUNDING_UITARS_BASE_URL=https://example.com/v1\n"
+        "OTHER=value\n",
+        encoding="utf-8",
+    )
+    _inject_gpu_env_example(bundle_root)
+    text = env_path.read_text(encoding="utf-8")
+    assert "VISION_BASE_URL=http://localhost:8001/v1" in text
+    assert "GROUNDING_UITARS_BASE_URL=http://localhost:8000/v1" in text
+    assert "https://example.com" not in text
+    assert "OTHER=value" in text
 
 
 def test_download_file_wraps_network_error(tmp_path, monkeypatch):

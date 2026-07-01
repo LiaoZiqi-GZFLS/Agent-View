@@ -5,8 +5,9 @@ rate limits, China-friendly). Falls back to downloading individual files from
 Hugging Face (``microsoft/OmniParser-v2.0``) when ``--source hf`` is given.
 
 Usage:
-    python scripts/download_omniparser_weights.py                 # detect only
-    python scripts/download_omniparser_weights.py --caption       # + Florence-2
+    python scripts/download_omniparser_weights.py                 # detect + caption (defaults)
+    python scripts/download_omniparser_weights.py --no-caption    # detect only
+    python scripts/download_omniparser_weights.py --no-detect     # caption only
     python scripts/download_omniparser_weights.py --source hf     # HF fallback
 
 The GitHub Release base URL is read from the OMNIPARSER_RELEASE_BASE env var or
@@ -103,17 +104,15 @@ def _download_from_release(base: str, detect: bool, caption: bool, weights_dir: 
 def _download_from_hf(weights_dir: str, detect: bool = True, caption: bool = True) -> None:
     from huggingface_hub import hf_hub_download
 
-    if detect:
-        for f in _HF_FILES:
-            if f.startswith("icon_detect/"):
-                print(f"Downloading {f} ...")
-                hf_hub_download(repo_id=REPO_ID, filename=f, local_dir=weights_dir)
-
-    if caption:
-        for f in _HF_FILES:
-            if f.startswith("icon_caption/"):
-                print(f"Downloading {f} ...")
-                hf_hub_download(repo_id=REPO_ID, filename=f, local_dir=weights_dir)
+    for f in _HF_FILES:
+        is_detect = f.startswith("icon_detect/")
+        is_caption = f.startswith("icon_caption/")
+        if is_detect and not detect:
+            continue
+        if is_caption and not caption:
+            continue
+        print(f"Downloading {f} ...")
+        hf_hub_download(repo_id=REPO_ID, filename=f, local_dir=weights_dir)
 
     # Inference code expects the caption folder named icon_caption_florence.
     if caption:
@@ -124,11 +123,11 @@ def _download_from_hf(weights_dir: str, detect: bool = True, caption: bool = Tru
                 shutil.rmtree(dst)
             shutil.move(src, dst)
             print(f"Renamed {src} -> {dst}")
-    print(
-        "NOTE: HF source ships only model.safetensors for caption; the "
-        "Florence-2 code/processor files must be added separately for "
-        "captioning to work. The GitHub Release source bundles them."
-    )
+        print(
+            "NOTE: HF source ships only model.safetensors for caption; the "
+            "Florence-2 code/processor files must be added separately for "
+            "captioning to work. The GitHub Release source bundles them."
+        )
 
 
 def main() -> None:
