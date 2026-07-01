@@ -133,3 +133,77 @@ async def test_manager_starts_open_websearch_with_engine_and_proxy_env():
     assert env["PROXY_URL"] == "http://127.0.0.1:7890"
     await manager.stop()
     mock_client.close.assert_called_once()
+
+
+def test_manager_sets_bundled_npm_cache(monkeypatch, tmp_path):
+    home = tmp_path / "bundle"
+    home.mkdir()
+    cache_dir = home / "npm-cache"
+    cache_dir.mkdir()
+    monkeypatch.setenv("AGENT_CONTROLLER_HOME", str(home))
+
+    manager = McpManager()
+    mock_client = AsyncMock()
+    mock_client.connect = AsyncMock()
+    mock_client.close = AsyncMock()
+
+    fake_settings = type("S", (), {
+        "mcp_playwright_enabled": False,
+        "mcp_uia_enabled": False,
+        "mcp_context7_enabled": False,
+        "mcp_duckduckgo_enabled": False,
+        "mcp_firecrawl_enabled": False,
+        "mcp_open_websearch_enabled": True,
+        "open_websearch_default_engine": "duckduckgo",
+        "open_websearch_allowed_engines": "",
+        "open_websearch_use_proxy": False,
+        "open_websearch_proxy_url": "",
+        "firecrawl_api_key": "",
+        "firecrawl_api_url": "",
+    })()
+    monkeypatch.setattr("agent_controller.mcp.manager.settings", fake_settings)
+
+    with patch("agent_controller.mcp.manager.McpClient", return_value=mock_client):
+        import asyncio
+        asyncio.run(manager.start())
+
+    cmd, env = mock_client.connect.await_args.args
+    cache_value = env.get("npm_config_cache") or env.get("NPM_CONFIG_CACHE")
+    assert cache_value == str(cache_dir)
+
+
+def test_manager_respects_existing_npm_config_cache(monkeypatch, tmp_path):
+    home = tmp_path / "bundle"
+    home.mkdir()
+    cache_dir = home / "npm-cache"
+    cache_dir.mkdir()
+    monkeypatch.setenv("AGENT_CONTROLLER_HOME", str(home))
+    monkeypatch.setenv("npm_config_cache", "/custom/cache")
+
+    manager = McpManager()
+    mock_client = AsyncMock()
+    mock_client.connect = AsyncMock()
+    mock_client.close = AsyncMock()
+
+    fake_settings = type("S", (), {
+        "mcp_playwright_enabled": False,
+        "mcp_uia_enabled": False,
+        "mcp_context7_enabled": False,
+        "mcp_duckduckgo_enabled": False,
+        "mcp_firecrawl_enabled": False,
+        "mcp_open_websearch_enabled": True,
+        "open_websearch_default_engine": "duckduckgo",
+        "open_websearch_allowed_engines": "",
+        "open_websearch_use_proxy": False,
+        "open_websearch_proxy_url": "",
+        "firecrawl_api_key": "",
+        "firecrawl_api_url": "",
+    })()
+    monkeypatch.setattr("agent_controller.mcp.manager.settings", fake_settings)
+
+    with patch("agent_controller.mcp.manager.McpClient", return_value=mock_client):
+        import asyncio
+        asyncio.run(manager.start())
+
+    cmd, env = mock_client.connect.await_args.args
+    assert env.get("npm_config_cache") == "/custom/cache" or env.get("NPM_CONFIG_CACHE") == "/custom/cache"

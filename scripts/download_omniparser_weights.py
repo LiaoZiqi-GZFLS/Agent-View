@@ -85,7 +85,7 @@ def _fix_caption_auto_map(weights_dir: str) -> None:
         print("  fixed icon_caption_florence/config.json auto_map -> local refs")
 
 
-def _download_from_release(base: str, caption: bool, weights_dir: str) -> None:
+def _download_from_release(base: str, detect: bool, caption: bool, weights_dir: str) -> None:
     if "OWNER/REPO" in base:
         raise SystemExit(
             "Release base URL is not configured. Pass --release-base "
@@ -93,27 +93,37 @@ def _download_from_release(base: str, caption: bool, weights_dir: str) -> None:
             "OMNIPARSER_RELEASE_BASE."
         )
     os.makedirs(weights_dir, exist_ok=True)
-    _download_and_extract(f"{base}/{_ZIPS['detect']}", weights_dir)
+    if detect:
+        _download_and_extract(f"{base}/{_ZIPS['detect']}", weights_dir)
     if caption:
         _download_and_extract(f"{base}/{_ZIPS['caption']}", weights_dir)
         _fix_caption_auto_map(weights_dir)
 
 
-def _download_from_hf(weights_dir: str) -> None:
+def _download_from_hf(weights_dir: str, detect: bool = True, caption: bool = True) -> None:
     from huggingface_hub import hf_hub_download
 
-    for f in _HF_FILES:
-        print(f"Downloading {f} ...")
-        hf_hub_download(repo_id=REPO_ID, filename=f, local_dir=weights_dir)
+    if detect:
+        for f in _HF_FILES:
+            if f.startswith("icon_detect/"):
+                print(f"Downloading {f} ...")
+                hf_hub_download(repo_id=REPO_ID, filename=f, local_dir=weights_dir)
+
+    if caption:
+        for f in _HF_FILES:
+            if f.startswith("icon_caption/"):
+                print(f"Downloading {f} ...")
+                hf_hub_download(repo_id=REPO_ID, filename=f, local_dir=weights_dir)
 
     # Inference code expects the caption folder named icon_caption_florence.
-    src = os.path.join(weights_dir, "icon_caption")
-    dst = os.path.join(weights_dir, "icon_caption_florence")
-    if os.path.isdir(src):
-        if os.path.isdir(dst):
-            shutil.rmtree(dst)
-        shutil.move(src, dst)
-        print(f"Renamed {src} -> {dst}")
+    if caption:
+        src = os.path.join(weights_dir, "icon_caption")
+        dst = os.path.join(weights_dir, "icon_caption_florence")
+        if os.path.isdir(src):
+            if os.path.isdir(dst):
+                shutil.rmtree(dst)
+            shutil.move(src, dst)
+            print(f"Renamed {src} -> {dst}")
     print(
         "NOTE: HF source ships only model.safetensors for caption; the "
         "Florence-2 code/processor files must be added separately for "
@@ -131,17 +141,26 @@ def main() -> None:
         help="release: GitHub Release zips (default); hf: Hugging Face files",
     )
     parser.add_argument(
+        "--detect",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="fetch the icon detection model (default: True)",
+    )
+    parser.add_argument(
         "--caption",
-        action="store_true",
-        help="also fetch the Florence-2 caption model (release source only)",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="fetch the Florence-2 caption model (default: True)",
     )
     parser.add_argument("--release-base", default=DEFAULT_RELEASE_BASE)
     args = parser.parse_args()
 
     if args.source == "release":
-        _download_from_release(args.release_base, args.caption, args.weights_dir)
+        _download_from_release(
+            args.release_base, args.detect, args.caption, args.weights_dir
+        )
     else:
-        _download_from_hf(args.weights_dir)
+        _download_from_hf(args.weights_dir, detect=args.detect, caption=args.caption)
 
     print("Done. Weights are in", args.weights_dir)
 

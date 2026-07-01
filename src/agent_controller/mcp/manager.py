@@ -3,6 +3,7 @@ import asyncio
 import logging
 import os
 import sys
+from pathlib import Path
 from typing import Dict, Optional
 
 from agent_controller.config import settings
@@ -14,6 +15,20 @@ logger = logging.getLogger(__name__)
 # scripts/build_bundle.py so bundle-warmed npm caches are hit at runtime.
 FIRECRAWL_MCP_VERSION = "1.12.0"
 OPEN_WEBSEARCH_VERSION = "1.2.7"
+
+
+def _bundled_npm_cache() -> Optional[Path]:
+    """Return the npm cache directory when running from a bundle.
+
+    Bundles set ``AGENT_CONTROLLER_HOME`` and ship a pre-warmed ``npm-cache``
+    directory. When present, the manager routes npx to it so the cache is used
+    at runtime.
+    """
+    home = os.environ.get("AGENT_CONTROLLER_HOME")
+    if not home:
+        return None
+    cache = Path(home) / "npm-cache"
+    return cache if cache.is_dir() else None
 
 
 class McpManager:
@@ -74,13 +89,21 @@ class McpManager:
             await self._start_server("open_websearch", cmd, env)
 
     async def _start_server(self, name: str, cmd: list, env: Optional[dict] = None) -> None:
+        if env is None:
+            env = dict(os.environ)
+        else:
+            env = dict(env)
+        cache = _bundled_npm_cache()
+        has_cache = any(k.lower() == "npm_config_cache" for k in env)
+        if cache and not has_cache:
+            env["npm_config_cache"] = str(cache)
         client = McpClient(name)
         try:
             await client.connect(cmd, env)
             self._servers[name] = client
             logger.info("MCP server '%s' started", name)
         except Exception as exc:  # noqa: BLE001
-            logger.warning("Failed to start MCP server '%s': %s", name, exc)
+            logger.warning("Failed to start MCP server '%s': %s", name, exc, exc_info=True)
 
     def get_client(self, name: str) -> Optional[McpClient]:
         return self._servers.get(name)

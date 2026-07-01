@@ -97,7 +97,7 @@ def _download_file(url: str, dest: Path, timeout: int = 300):
                         if not chunk:
                             break
                         f.write(chunk)
-        except Exception as exc:
+        except (urllib.error.URLError, urllib.error.HTTPError, OSError) as exc:
             raise NodeDownloadError(f"Failed to download {url}: {exc}") from exc
         os.replace(part, dest)
     finally:
@@ -123,7 +123,7 @@ def _fetch_shasums(version: str) -> dict:
     try:
         with urllib.request.urlopen(url, timeout=60) as resp:
             text = resp.read().decode("utf-8")
-    except Exception as exc:
+    except (urllib.error.URLError, urllib.error.HTTPError, OSError) as exc:
         raise ShasumsFetchError(f"Failed to fetch SHASUMS256.txt: {exc}") from exc
     return _parse_shasums(text)
 
@@ -186,10 +186,12 @@ def warm_npx_cache(bundle_root: Path):
     behavior; see README-bundle.txt for caveats.
     """
     npm = bundle_root / "node" / "npm.cmd"
+    if not npm.exists():
+        raise NpmCacheError(f"npm not found at {npm}; cannot warm cache")
     env = os.environ.copy()
     env["npm_config_cache"] = str(bundle_root / "npm-cache")
     for pkg in NPX_MCP_PACKAGES:
-        print(f"$ npm install {pkg}", file=sys.stderr)
+        print(f"$ npm install --no-save --no-package-lock {pkg}", file=sys.stderr)
         with tempfile.TemporaryDirectory() as tmp:
             try:
                 result = subprocess.run(
@@ -208,22 +210,55 @@ def warm_npx_cache(bundle_root: Path):
                 )
             except subprocess.TimeoutExpired as exc:
                 raise NpmCacheError(f"npm install timed out for {pkg}") from exc
-        if result.returncode != 0:
-            stderr = result.stderr[-2000:] if result.stderr else ""
-            raise NpmCacheError(
-                f"Failed to warm npm cache for {pkg}: {stderr}"
-            )
+            if result.returncode != 0:
+                stderr = result.stderr[-2000:] if result.stderr else ""
+                raise NpmCacheError(
+                    f"Failed to warm npm cache for {pkg}: {stderr}"
+                )
+            # Prime npx's own install cache so first-run on the target is faster.
+            try:
+                dry = subprocess.run(
+                    [
+                        str(npm),
+                        "exec",
+                        "--prefer-offline",
+                        "-y",
+                        pkg,
+                        "--",
+                        "--version",
+                    ],
+                    env=env,
+                    cwd=tmp,
+                    capture_output=True,
+                    text=True,
+                    timeout=120,
+                )
+            except subprocess.TimeoutExpired as exc:
+                print(
+                    f"Warning: npx dry-run for {pkg} timed out: {exc}",
+                    file=sys.stderr,
+                )
+            else:
+                if dry.returncode != 0:
+                    print(
+                        f"Warning: npx dry-run for {pkg} failed: {dry.stderr}",
+                        file=sys.stderr,
+                    )
 
 
-def download_weights(bundle_root: Path, caption: bool):
+def download_weights(bundle_root: Path, profile: str, caption: bool):
     download_script = REPO_ROOT / "scripts" / "download_omniparser_weights.py"
     cmd = [
         str(bundle_root / "env" / "python.exe"),
         str(download_script),
         "--weights-dir", str(bundle_root / "weights"),
     ]
+    if profile == "cpu":
+        cmd.append("--no-detect")
     if caption:
         cmd.append("--caption")
+    else:
+        cmd.append("--no-caption")
     run(cmd)
 
 
@@ -269,6 +304,22 @@ def copy_vision_assets(bundle_root: Path) -> dict:
     return result
 
 
+def _inject_gpu_env_example(bundle_root: Path):
+    """Patch the copied .env.example so GPU bundles point at bundled vision servers."""
+    path = bundle_root / ".env.example"
+    text = path.read_text(encoding="utf-8")
+    lines = text.splitlines()
+    out = []
+    for line in lines:
+        if line.startswith("VISION_BASE_URL="):
+            out.append("VISION_BASE_URL=http://localhost:8001/v1")
+        elif line.startswith("GROUNDING_UITARS_BASE_URL="):
+            out.append("GROUNDING_UITARS_BASE_URL=http://localhost:8000/v1")
+        else:
+            out.append(line)
+    path.write_text("\n".join(out) + "\n", encoding="utf-8")
+
+
 def render_template(src: Path, dst: Path, replacements: dict):
     text = src.read_text(encoding="utf-8")
     for key, value in replacements.items():
@@ -291,6 +342,8 @@ def render_launchers(bundle_root: Path, profile: str, vision_files: dict):
 
 
 def build_bundle(profile: str, output_dir: Path, skip_vision: bool = False, caption: bool = True) -> Path:
+    if profile not in {"cpu", "gpu"}:
+        raise ValueError(f"Invalid profile: {profile!r}; must be 'cpu' or 'gpu'")
     work = Path(tempfile.mkdtemp(prefix=f"bundle-{profile}-"))
     try:
         bundle_root = ensure_dir(work / f"agent-controller-{profile}-win64")
@@ -303,7 +356,7 @@ def build_bundle(profile: str, output_dir: Path, skip_vision: bool = False, capt
         # 2. Pack and unpack the env so paths become relocatable.
         tar_path = work / "env.tar.gz"
         run(["conda-pack", "-p", str(env_dir), "-o", str(tar_path)])
-        shutil.rmtree(env_dir)
+        shutil.rmtree(env_dir, ignore_errors=True)
         shutil.unpack_archive(tar_path, env_dir)
         # Remove the marker so first-run launcher will call conda-unpack on target machine.
         (env_dir / ".unpacked").unlink(missing_ok=True)
@@ -326,7 +379,7 @@ def build_bundle(profile: str, output_dir: Path, skip_vision: bool = False, capt
         warm_npx_cache(bundle_root)
 
         # 6. Download OmniParser weights.
-        download_weights(bundle_root, caption=caption)
+        download_weights(bundle_root, profile, caption=caption)
 
         # 7. GPU-only: vision models.
         if profile == "gpu" and not skip_vision:
@@ -339,6 +392,8 @@ def build_bundle(profile: str, output_dir: Path, skip_vision: bool = False, capt
 
         # 9. Copy .env.example and README.
         shutil.copy(REPO_ROOT / ".env.example", bundle_root / ".env.example")
+        if profile == "gpu":
+            _inject_gpu_env_example(bundle_root)
         shutil.copy(TEMPLATES_DIR / "README-bundle.txt", bundle_root / "README-bundle.txt")
 
         # 10. Zip.

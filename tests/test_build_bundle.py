@@ -24,6 +24,7 @@ from scripts.build_bundle import (
     build_bundle,
     copy_vision_assets,
     download_portable_node,
+    download_weights,
     main,
     render_template,
     run,
@@ -117,6 +118,9 @@ def test_main_catches_os_error(monkeypatch):
 
 
 def test_warm_npx_cache_warms_both_packages(tmp_path, monkeypatch):
+    npm = tmp_path / "node" / "npm.cmd"
+    npm.parent.mkdir(parents=True)
+    npm.write_text("")
     calls = []
 
     def fake_run(cmd, env=None, cwd=None, **kwargs):
@@ -128,10 +132,13 @@ def test_warm_npx_cache_warms_both_packages(tmp_path, monkeypatch):
 
     monkeypatch.setattr("scripts.build_bundle.subprocess.run", fake_run)
     warm_npx_cache(tmp_path)
-    pkg_args = [c[0][-1] for c in calls]
+    install_calls = [c for c in calls if "install" in c[0]]
+    dry_calls = [c for c in calls if "exec" in c[0]]
+    pkg_args = [c[0][-1] for c in install_calls]
     assert f"open-websearch@{OPEN_WEBSEARCH_VERSION}" in pkg_args
     assert f"firecrawl-mcp@{FIRECRAWL_MCP_VERSION}" in pkg_args
-    for cmd, env, cwd in calls:
+    assert len(dry_calls) == len(NPX_MCP_PACKAGES)
+    for cmd, env, cwd in install_calls:
         assert cmd[0].endswith("npm.cmd")
         assert "install" in cmd
         assert "--no-save" in cmd
@@ -141,9 +148,18 @@ def test_warm_npx_cache_warms_both_packages(tmp_path, monkeypatch):
         assert env["npm_config_cache"] == str(tmp_path / "npm-cache")
         assert cwd is not None
         assert Path(cwd) != tmp_path
+    for cmd, env, cwd in dry_calls:
+        assert cmd[0].endswith("npm.cmd")
+        assert "exec" in cmd
+        assert "--prefer-offline" in cmd
+        assert env["npm_config_cache"] == str(tmp_path / "npm-cache")
 
 
 def test_warm_npx_cache_timeout_is_fatal(tmp_path, monkeypatch):
+    npm = tmp_path / "node" / "npm.cmd"
+    npm.parent.mkdir(parents=True)
+    npm.write_text("")
+
     def fake_run(cmd, env=None, cwd=None, **kwargs):
         raise subprocess.TimeoutExpired(cmd, timeout=600)
 
@@ -153,6 +169,10 @@ def test_warm_npx_cache_timeout_is_fatal(tmp_path, monkeypatch):
 
 
 def test_warm_npx_cache_long_stderr_truncated(tmp_path, monkeypatch):
+    npm = tmp_path / "node" / "npm.cmd"
+    npm.parent.mkdir(parents=True)
+    npm.write_text("")
+
     def fake_run(cmd, env=None, cwd=None, **kwargs):
         class _R:
             returncode = 1
@@ -214,7 +234,6 @@ def test_download_file_streams_and_renames_part(tmp_path, monkeypatch):
 def test_build_bundle_cpu_zip_contains_expected_members(tmp_path, monkeypatch):
     monkeypatch.setattr("scripts.build_bundle.run", lambda *a, **k: None)
     monkeypatch.setattr("scripts.build_bundle.shutil.unpack_archive", lambda *a, **k: None)
-    monkeypatch.setattr("scripts.build_bundle.shutil.rmtree", lambda *a, **k: None)
     monkeypatch.setattr("scripts.build_bundle.download_portable_node", lambda *a, **k: None)
     monkeypatch.setattr("scripts.build_bundle.warm_npx_cache", lambda *a, **k: None)
     monkeypatch.setattr("scripts.build_bundle.download_weights", lambda *a, **k: None)
@@ -232,6 +251,10 @@ def test_build_bundle_cpu_zip_contains_expected_members(tmp_path, monkeypatch):
 
 
 def test_warm_npx_cache_failure_is_fatal(tmp_path, monkeypatch):
+    npm = tmp_path / "node" / "npm.cmd"
+    npm.parent.mkdir(parents=True)
+    npm.write_text("")
+
     def fake_run(cmd, env=None, cwd=None, **kwargs):
         class _R:
             returncode = 1
@@ -241,6 +264,80 @@ def test_warm_npx_cache_failure_is_fatal(tmp_path, monkeypatch):
     monkeypatch.setattr("scripts.build_bundle.subprocess.run", fake_run)
     with pytest.raises(NpmCacheError, match="network error"):
         warm_npx_cache(tmp_path)
+
+
+def test_warm_npx_cache_dry_run_failure_is_warning(tmp_path, monkeypatch, capsys):
+    npm = tmp_path / "node" / "npm.cmd"
+    npm.parent.mkdir(parents=True)
+    npm.write_text("")
+    calls = []
+
+    # First call is install; make it succeed, subsequent are dry runs.
+    def selective_run(cmd, env=None, cwd=None, **kwargs):
+        calls.append((cmd, env, cwd))
+        if "install" in cmd:
+            class _R:
+                returncode = 0
+                stderr = ""
+            return _R()
+        class _Bad:
+            returncode = 1
+            stderr = "not versionable"
+        return _Bad()
+
+    monkeypatch.setattr("scripts.build_bundle.subprocess.run", selective_run)
+    warm_npx_cache(tmp_path)  # should not raise
+    assert any("exec" in c[0] for c in calls)
+    assert "Warning: npx dry-run" in capsys.readouterr().err
+
+
+def test_warm_npx_cache_missing_npm_is_fatal(tmp_path, monkeypatch):
+    with pytest.raises(NpmCacheError, match="npm not found"):
+        warm_npx_cache(tmp_path)
+
+
+def test_download_weights_cpu_passes_no_detect(tmp_path, monkeypatch):
+    calls = []
+    monkeypatch.setattr("scripts.build_bundle.run", lambda cmd, **kwargs: calls.append(cmd))
+    download_weights(tmp_path, "cpu", caption=True)
+    assert any("--no-detect" in c for c in calls)
+
+
+def test_download_weights_gpu_does_not_pass_no_detect(tmp_path, monkeypatch):
+    calls = []
+    monkeypatch.setattr("scripts.build_bundle.run", lambda cmd, **kwargs: calls.append(cmd))
+    download_weights(tmp_path, "gpu", caption=True)
+    assert not any("--no-detect" in c for c in calls)
+
+
+def test_build_bundle_gpu_env_example_sets_localhost_vision_urls(tmp_path, monkeypatch):
+    monkeypatch.setattr("scripts.build_bundle.run", lambda *a, **k: None)
+    monkeypatch.setattr("scripts.build_bundle.shutil.unpack_archive", lambda *a, **k: None)
+    monkeypatch.setattr("scripts.build_bundle.download_portable_node", lambda *a, **k: None)
+    monkeypatch.setattr("scripts.build_bundle.warm_npx_cache", lambda *a, **k: None)
+    monkeypatch.setattr("scripts.build_bundle.download_weights", lambda *a, **k: None)
+    monkeypatch.setattr("scripts.build_bundle.copy_vision_assets", lambda *a, **k: {})
+
+    zip_path = build_bundle("gpu", tmp_path)
+    with zipfile.ZipFile(zip_path) as zf:
+        env_example = zf.read("agent-controller-gpu-win64/.env.example").decode("utf-8")
+    assert "VISION_BASE_URL=http://localhost:8001/v1" in env_example
+    assert "GROUNDING_UITARS_BASE_URL=http://localhost:8000/v1" in env_example
+
+
+def test_build_bundle_cpu_env_example_does_not_set_localhost_vision_urls(tmp_path, monkeypatch):
+    monkeypatch.setattr("scripts.build_bundle.run", lambda *a, **k: None)
+    monkeypatch.setattr("scripts.build_bundle.shutil.unpack_archive", lambda *a, **k: None)
+    monkeypatch.setattr("scripts.build_bundle.download_portable_node", lambda *a, **k: None)
+    monkeypatch.setattr("scripts.build_bundle.warm_npx_cache", lambda *a, **k: None)
+    monkeypatch.setattr("scripts.build_bundle.download_weights", lambda *a, **k: None)
+    monkeypatch.setattr("scripts.build_bundle.copy_vision_assets", lambda *a, **k: {})
+
+    zip_path = build_bundle("cpu", tmp_path)
+    with zipfile.ZipFile(zip_path) as zf:
+        env_example = zf.read("agent-controller-cpu-win64/.env.example").decode("utf-8")
+    assert "VISION_BASE_URL=http://localhost:8001/v1" not in env_example
+    assert "GROUNDING_UITARS_BASE_URL=http://localhost:8000/v1" not in env_example
 
 
 def test_download_file_wraps_network_error(tmp_path, monkeypatch):
@@ -402,9 +499,12 @@ def test_build_bundle_propagates_vision_asset_error(tmp_path, monkeypatch):
     from scripts.build_bundle import VisionAssetError
 
     rm_calls = []
+    real_rmtree = shutil.rmtree
 
     def tracked_rmtree(path, **kwargs):
         rm_calls.append(Path(path))
+        kwargs.setdefault("ignore_errors", True)
+        return real_rmtree(path, **kwargs)
 
     # Patch heavy steps to no-ops
     monkeypatch.setattr("scripts.build_bundle.run", lambda *a, **k: None)
@@ -429,6 +529,7 @@ def test_build_bundle_propagates_vision_asset_error(tmp_path, monkeypatch):
 def test_build_bundle_cpu_skips_vision_assets(tmp_path, monkeypatch):
     calls = {}
     rm_calls = []
+    real_rmtree = shutil.rmtree
 
     def track(name, fn):
         def wrapper(*a, **k):
@@ -438,6 +539,7 @@ def test_build_bundle_cpu_skips_vision_assets(tmp_path, monkeypatch):
 
     def tracked_rmtree(path, **kwargs):
         rm_calls.append(Path(path))
+        return real_rmtree(path, **kwargs)
 
     monkeypatch.setattr("scripts.build_bundle.run", lambda *a, **k: None)
     monkeypatch.setattr("scripts.build_bundle.shutil.unpack_archive", lambda *a, **k: None)
