@@ -134,13 +134,101 @@ def test_warm_npx_cache_warms_both_packages(tmp_path, monkeypatch):
     for cmd, env, cwd in calls:
         assert cmd[0].endswith("npm.cmd")
         assert "install" in cmd
-        assert "--prefer-offline" in cmd
         assert "--no-save" in cmd
         assert "--no-package-lock" in cmd
-        assert "--ignore-scripts" in cmd
+        assert "--prefer-offline" not in cmd
+        assert "--ignore-scripts" not in cmd
         assert env["npm_config_cache"] == str(tmp_path / "npm-cache")
         assert cwd is not None
         assert Path(cwd) != tmp_path
+
+
+def test_warm_npx_cache_timeout_is_fatal(tmp_path, monkeypatch):
+    def fake_run(cmd, env=None, cwd=None, **kwargs):
+        raise subprocess.TimeoutExpired(cmd, timeout=600)
+
+    monkeypatch.setattr("scripts.build_bundle.subprocess.run", fake_run)
+    with pytest.raises(NpmCacheError, match="timed out"):
+        warm_npx_cache(tmp_path)
+
+
+def test_warm_npx_cache_long_stderr_truncated(tmp_path, monkeypatch):
+    def fake_run(cmd, env=None, cwd=None, **kwargs):
+        class _R:
+            returncode = 1
+            stderr = "x" * 5000
+        return _R()
+
+    monkeypatch.setattr("scripts.build_bundle.subprocess.run", fake_run)
+    with pytest.raises(NpmCacheError) as excinfo:
+        warm_npx_cache(tmp_path)
+    msg = str(excinfo.value)
+    assert "Failed to warm npm cache" in msg
+    assert len(msg) < 2500
+
+
+def test_copy_vision_assets_copies_files(tmp_path, monkeypatch):
+    files = {
+        "VISION_GROUNDING_GGUF": "grounding.gguf",
+        "VISION_GROUNDING_MMPROJ": "grounding.mmproj",
+        "VISION_LOOK_GGUF": "look.gguf",
+        "VISION_LOOK_MMPROJ": "look.mmproj",
+        "LLAMA_SERVER_BIN": "llama-server.exe",
+    }
+    expected = {}
+    for env_name, filename in files.items():
+        src = tmp_path / filename
+        src.write_text(filename)
+        monkeypatch.setenv(env_name, str(src))
+        expected[env_name] = filename
+
+    result = copy_vision_assets(tmp_path)
+    assert result == expected
+    for env_name, filename in files.items():
+        if "LLAMA" in env_name:
+            assert (tmp_path / "llama" / filename).read_text() == filename
+        else:
+            assert (tmp_path / "vision-models" / filename).read_text() == filename
+
+
+def test_download_file_streams_and_renames_part(tmp_path, monkeypatch):
+    class FakeResponse:
+        _data = [b"hello ", b"world"]
+        def read(self, size):
+            return self._data.pop(0) if self._data else b""
+        def __enter__(self):
+            return self
+        def __exit__(self, *args):
+            pass
+
+    def fake_urlopen(url, timeout=None):
+        return FakeResponse()
+    monkeypatch.setattr("scripts.build_bundle.urllib.request.urlopen", fake_urlopen)
+    from scripts.build_bundle import _download_file
+    dest = tmp_path / "node.zip"
+    _download_file("https://example.com/node.zip", dest)
+    assert dest.read_text() == "hello world"
+    assert not (tmp_path / "node.zip.part").exists()
+
+
+def test_build_bundle_cpu_zip_contains_expected_members(tmp_path, monkeypatch):
+    monkeypatch.setattr("scripts.build_bundle.run", lambda *a, **k: None)
+    monkeypatch.setattr("scripts.build_bundle.shutil.unpack_archive", lambda *a, **k: None)
+    monkeypatch.setattr("scripts.build_bundle.shutil.rmtree", lambda *a, **k: None)
+    monkeypatch.setattr("scripts.build_bundle.download_portable_node", lambda *a, **k: None)
+    monkeypatch.setattr("scripts.build_bundle.warm_npx_cache", lambda *a, **k: None)
+    monkeypatch.setattr("scripts.build_bundle.download_weights", lambda *a, **k: None)
+    monkeypatch.setattr("scripts.build_bundle.copy_vision_assets", lambda *a, **k: {})
+
+    # Let build_bundle render launchers and copy real files for .env.example and README
+    zip_path = build_bundle("cpu", tmp_path)
+    with zipfile.ZipFile(zip_path) as zf:
+        names = zf.namelist()
+    assert any("agent-controller.cmd" in n for n in names)
+    assert any(".env.example" in n for n in names)
+    assert any("README-bundle.txt" in n for n in names)
+    # No absolute paths leaked into the archive
+    assert not any(n.startswith("/") or "\\" in n for n in names)
 
 
 def test_warm_npx_cache_failure_is_fatal(tmp_path, monkeypatch):

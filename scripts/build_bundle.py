@@ -178,42 +178,40 @@ def download_portable_node(bundle_root: Path):
 
 
 def warm_npx_cache(bundle_root: Path):
-    """Warm the npm cache with the full dependency closure of bundled MCP servers.
+    """Warm the npm cache with the packages and lifecycle artifacts the
+    manager will need at runtime.
 
-    Uses ``npm install --prefer-offline`` in a temp prefix so transitive
-    dependencies are cached alongside the top-level packages. This gives the
-    best-effort offline behavior documented in README-bundle.txt; fully
-    air-gapped targets should still be smoke-tested before deployment because
-    npx may re-resolve metadata at runtime.
+    Runs ``npm install`` in a temp prefix so the full dependency closure and
+    any install-script artifacts are cached. This gives best-effort offline
+    behavior; see README-bundle.txt for caveats.
     """
     npm = bundle_root / "node" / "npm.cmd"
     env = os.environ.copy()
     env["npm_config_cache"] = str(bundle_root / "npm-cache")
-    # Resolve and cache the full dependency closure. --prefer-offline avoids
-    # network work when the cache already has what it needs, but npx may still
-    # contact the registry at runtime for metadata or newly-published transitive
-    # versions. See README-bundle.txt for the offline-use caveat.
     for pkg in NPX_MCP_PACKAGES:
-        print(f"$ npm install --prefer-offline {pkg}", file=sys.stderr)
+        print(f"$ npm install {pkg}", file=sys.stderr)
         with tempfile.TemporaryDirectory() as tmp:
-            result = subprocess.run(
-                [
-                    str(npm),
-                    "install",
-                    "--prefer-offline",
-                    "--no-save",
-                    "--no-package-lock",
-                    "--ignore-scripts",
-                    pkg,
-                ],
-                env=env,
-                cwd=tmp,
-                capture_output=True,
-                text=True,
-            )
+            try:
+                result = subprocess.run(
+                    [
+                        str(npm),
+                        "install",
+                        "--no-save",
+                        "--no-package-lock",
+                        pkg,
+                    ],
+                    env=env,
+                    cwd=tmp,
+                    capture_output=True,
+                    text=True,
+                    timeout=600,
+                )
+            except subprocess.TimeoutExpired as exc:
+                raise NpmCacheError(f"npm install timed out for {pkg}") from exc
         if result.returncode != 0:
+            stderr = result.stderr[-2000:] if result.stderr else ""
             raise NpmCacheError(
-                f"Failed to warm npm cache for {pkg}: {result.stderr}"
+                f"Failed to warm npm cache for {pkg}: {stderr}"
             )
 
 
