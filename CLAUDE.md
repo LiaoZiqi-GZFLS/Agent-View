@@ -9,12 +9,13 @@ A general-purpose desktop-automation SDK that turns screen pixels into **text ma
 ## Commands
 
 ```bash
-pip install -e .                      # editable install (src/ layout; entry point: python -m agent_controller.cli)
-                                      # includes mcp / playwright / uiautomation from pyproject.toml
-pip install -r requirements.txt       # core deps only (does not currently include mcp / playwright / uiautomation)
+pip install -e .                      # 仅核心依赖
+pip install -e ".[dev]"               # 开发测试完整依赖
+pip install -e ".[all-cpu]"           # CPU 运行完整依赖
+pip install -e ".[all-gpu]"           # GPU 运行完整依赖（需 CUDA）
 
-pytest -q                             # run tests (integration tests auto-skip without weights)
-pytest -m "not integration"           # explicitly exclude weight-dependent tests
+pytest -q                             # 运行测试（integration 自动跳过）
+pytest -m "not integration"           # 显式排除权重依赖测试
 pytest -m integration -q              # run real-inference tests (needs weights present)
 pytest tests/test_omniparser.py -q    # single file
 pytest tests/test_omniparser.py::test_detect_with_caption_sets_text   # single test
@@ -36,6 +37,24 @@ python scripts/download_omniparser_weights.py --caption   # also fetch Florence-
 python scripts/quantize_caption_fp16.py                    # shrink caption weights fp32→fp16 in place (~1GB→~540MB, fp32 backed up)
 python -m agent_controller.mcp.host                       # expose Agent-Controller as an MCP server via stdio
 ```
+
+## Bundling
+
+For self-contained Windows distribution run:
+
+```bash
+python scripts/build_bundle.py --profile cpu --output dist
+python scripts/build_bundle.py --profile gpu --output dist
+```
+
+The script requires Windows, `conda`, and `conda-pack` at build time. It produces a
+conda-pack relocatable zip with embedded Node, pre-warmed npm cache for external
+MCP servers, and (by default) Florence-2 caption weights. The CPU profile omits
+OmniParser detection weights; the GPU profile includes both detection and caption
+weights and bundles local vision-server binaries by default. Use `--skip-vision`
+to omit the vision binaries, or pass `--no-caption` to skip the Florence-2
+weights. Captioning uses an isolated `env-caption/` venv to keep
+`transformers==4.49` separate from the main environment.
 
 The package lives under `src/agent_controller/` — work through the editable install, not the source path directly. Config is via `.env` (see `.env.example`), loaded by `pydantic-settings` into `agent_controller.config.settings`. `LLM_API_KEY` is required to run the agent.
 

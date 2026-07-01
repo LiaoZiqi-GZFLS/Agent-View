@@ -27,41 +27,92 @@ LLM 基于此输出动作，执行层把元素引用（ID / 文本 / 坐标）�
 
 ## 快速开始
 
-1. 安装依赖
+### 0. 前置要求
+
+- **Python 3.10+**（在 3.13 上验证）。
+- **操作系统**：目前仅在 **Windows** 上验证（UIA、DPI 换算等为 Windows 实现）；纯视觉路径设计上跨平台。
+- 一个可用的 **LLM**（任意 litellm 兼容 provider：DeepSeek / Qwen / OpenAI / Claude / Kimi 等），需要 API Key。
+- 可选：本地视觉模型（Kimi-VL / UI-TARS）、Node.js（仅 `open_websearch`、`firecrawl` 这类 npx MCP 需要）。
+
+### 1. 安装
 
 ```bash
-pip install -r requirements.txt
-# 或安装为可编辑包
+git clone <repo-url> && cd Agent-Controller
+
+# 推荐：可编辑安装（src 布局，含 mcp/playwright/uiautomation 等可选依赖）
 pip install -e .
+
+# 或仅装核心依赖（不含 mcp/playwright/uiautomation）
+pip install -r requirements.txt
 ```
 
-2. 配置环境变量
+### 2. 配置
 
 ```bash
 cp .env.example .env
-# 编辑 .env，填入 LLM_MODEL、LLM_API_KEY（通过 litellm 调用，支持 DeepSeek/Qwen/OpenAI/Claude 等）
 ```
 
-3. 运行示例
+最少只需在 `.env` 中填这三项即可跑起来（其余都有合理默认）：
 
 ```bash
-python examples/calculator_example.py
-# 或直接用 CLI
-python -m agent_controller.cli "打开计算器，计算 1 + 1"
-
-# 交互模式（REPL，进程常驻，同一会话内连续对话记忆）
-python -m agent_controller.cli chat          # 或不带参数直接 python -m agent_controller.cli
-python -m agent_controller.cli chat --fresh  # 每轮重置上下文，不跨轮保留对话记忆
-# REPL 内：exit/quit 退出（空提示符下连按两次 Ctrl-C 亦可），:reset 清空会话记忆，:context/:compact 查看/压缩
-# 任务执行时每步打印 Step N · 动作摘要；执行中按 Ctrl-C 在下一步边界暂停（Esc 继续 / a / Enter 中止回到提示符 / 再按 Ctrl-C 退出）
+LLM_MODEL=deepseek/deepseek-chat        # litellm 模型 ID
+LLM_API_KEY=sk-xxxxxxxx                  # 你的 API Key
+LLM_BASE_URL=                            # 可选：自定义/兼容端点，官方源可留空
 ```
+
+> 首次运行 OCR 会自动下载模型（几十 MB），请保持联网。元素检测默认用零依赖的 OpenCV 启发式，开箱即用；无需下载 OmniParser 权重也能工作。
+
+### 3. 运行
+
+**单次任务**——把自然语言目标直接作为参数：
+
+```bash
+python -m agent_controller.cli "打开计算器，计算 1 + 1"
+python -m agent_controller.cli "读取当前目录 README.md，统计行数并输出"
+
+# 与上面等价的显式子命令写法：
+python -m agent_controller.cli run "打开记事本，输入 hello 并保存"
+```
+
+**交互模式（REPL）**——进程常驻，同一会话内跨轮保留对话记忆，适合连续操作：
+
+```bash
+python -m agent_controller.cli chat          # 或不带任何参数：python -m agent_controller.cli
+python -m agent_controller.cli chat --fresh  # 每轮重置上下文，不跨轮保留对话记忆
+```
+
+REPL 内交互：
+
+- `exit` / `quit` 退出（空提示符下连按两次 Ctrl-C 亦可，Ctrl-D 同样退出）
+- `:reset` 清空当前会话记忆；`:context` 查看上下文占用；`:compact` 压缩历史步骤
+- 任务执行时每步打印 `Step N · 动作摘要`
+- 执行中按 **Ctrl-C** 在下一步边界暂停：`Esc` 继续 / `a` 或 `Enter` 中止回到提示符 / 再按 `Ctrl-C` 退出
+
+**跑示例脚本**：
+
+```bash
+python examples/calculator_example.py     # 与 CLI 相同流程的脚本版
+```
+
+### 常用命令速查
+
+| 命令                                              | 作用                                                       |
+| ------------------------------------------------- | ---------------------------------------------------------- |
+| `python -m agent_controller.cli "<任务>"`       | 执行一次自然语言任务                                       |
+| `python -m agent_controller.cli chat`           | 启动交互式 REPL                                            |
+| `python -m agent_controller.cli init`           | 为当前项目生成 / 增量改进 `CONTROLLER.md`                |
+| `python -m agent_controller.cli init --overwrite` | 从零重新生成 `CONTROLLER.md`                             |
+| `python -m agent_controller.cli context`        | 查看当前上下文占用与已加载 Skill                           |
+| `python -m agent_controller.cli compact`        | 压缩当前会话轨迹以降低上下文增长                           |
+| `python -m agent_controller.mcp.host`           | 把 Agent-Controller 作为 MCP server 经 stdio 对外暴露      |
+| `pytest -q`                                        | 运行测试（缺权重的集成测试自动跳过）                       |
 
 ## 技术栈
 
 - **Agent 框架**：[smolagents](https://github.com/huggingface/smolagents)（CodeAgent 模式）
 - **LLM 统一调用**：[litellm](https://docs.litellm.ai/)（参考 AIRI / xsai 的统一 provider 思路）
 - **截图**：mss + Pillow
-- **OCR**：PaddleOCR（默认，中文优，PaddleOCR 3.x API）/ EasyOCR（可选，通过 `OCR_BACKEND` 切换）
+- **OCR**：`auto`（默认，依次探测 GPU PaddleOCR → CPU EasyOCR → CPU PaddleOCR，取首个可用）；也可用 `OCR_BACKEND` 显式指定 `paddleocr`（中文优，PaddleOCR 3.x API）或 `easyocr`
 - **多模态兜底**：通过 `VISION_MODEL` 配置的 `look` 工具，markup 不够用时由 LLM 主动调用，可描述图像或定位元素坐标
 
 **本地视觉增强（可选）：**
@@ -90,13 +141,13 @@ python -m agent_controller.cli chat --fresh  # 每轮重置上下文，不跨轮
 | `LLM_MODEL`                          | `deepseek/deepseek-chat`        | litellm 模型 ID                                                    |
 | `LLM_API_KEY`                        | —                                | LLM API Key                                                        |
 | `LLM_BASE_URL`                       | —                                | 可选自定义 base url                                                |
-| `OCR_BACKEND`                        | `paddleocr`                     | `paddleocr` 或 `easyocr`                                       |
+| `OCR_BACKEND`                        | `auto`                          | `auto`（GPU paddle→CPU easyocr→CPU paddle）/ `paddleocr` / `easyocr` |
 | `DETECTOR_BACKEND`                   | `opencv`                        | `opencv` / `omniparser` / `mock`                             |
 | `VERIFY_ACTIONS`                     | `true`                          | 动作后截图对比，向 LLM 报告是否生效                                |
 | `MEMORY_ENABLED`                     | `true`                          | 记录成功任务路径，相似任务时供 LLM 参考                            |
 | `MEMORY_PATH`                        | `memory/trajectories.json`      | 记忆库 JSON 路径                                                   |
 | `MEMORY_RECALL_LIMIT`                | `5`                             | recall 一次返回的历史轨迹条数上限                                  |
-| `MEMORY_RECALL_STRATEGY`             | `similarity`                    | `recent`（最近 N 条）/ `similarity`（按任务相似度排序）        |
+| `MEMORY_RECALL_STRATEGY`             | `info_theoretic`                | `recent`（最近 N 条）/ `similarity`（字符 bigram Jaccard）/ `info_theoretic`（信息论打分，CJK 友好，默认） |
 | `RECOVERY_ENABLED`                   | `true`                          | 卡住时回到安全点重新决策（错误恢复 Level 4）                       |
 | `RECOVERY_STUCK_THRESHOLD`           | `2`                             | 连续多少次屏幕无变化判定为卡住并提示 restore                       |
 | `PLANNING_ENABLED`                   | `true`                          | 分层规划（Manager/Worker）总开关；`false` 回退到扁平单智能体循环 |
@@ -126,6 +177,10 @@ python -m agent_controller.cli chat --fresh  # 每轮重置上下文，不跨轮
 | `MCP_PLAYWRIGHT_ENABLED`             | `true`                          | 内置 Playwright MCP server                                         |
 | `MCP_UIA_ENABLED`                    | `true`                          | 内置 UIA MCP server（仅 Windows）                                  |
 | `MCP_HOST_ENABLED`                   | `false`                         | 对外暴露 Agent-Controller 为 MCP host                              |
+| `MCP_CONTEXT7_ENABLED`               | `true`                          | 内置 Context7 MCP（库文档检索，公共 REST API，无 key 可用）        |
+| `MCP_DUCKDUCKGO_ENABLED`             | `true`                          | 内置 DuckDuckGo 搜索 MCP（自写 Python server，基于 `ddgs`，免 key） |
+| `MCP_FIRECRAWL_ENABLED`              | `false`                         | 内置 Firecrawl MCP（外部 npx，需 `FIRECRAWL_API_KEY` 或自托管 URL） |
+| `MCP_OPEN_WEBSEARCH_ENABLED`         | `false`                         | 内置 Open-WebSearch MCP（外部 npx，免 key 多引擎，需 Node/npx）    |
 | `PERCEPTION_UIA_FULL_TREE`           | `false`                         | 注入完整 UIA 可交互树（纯 UIA 快速感知开关）                       |
 | `PERCEPTION_UIA_SCROLLABLE`          | `true`                          | 注入可滚动区域 + 当前滚动位置                                      |
 | `PERCEPTION_UIA_MAX_ITEMS`           | `0`                             | list/tree items 注入上限（0=不注入）                               |
@@ -197,14 +252,32 @@ HF_HUB_OFFLINE=1 .venv/Scripts/python -m agent_controller.cli "你的任务"
 
 权重就位后可跑集成测试验证真实推理：`pytest -m integration -q`。
 
-Agent-Controller 内置两个 MCP server：
+## 内置 MCP server
 
-- `playwright`：浏览器自动化（Chromium/Firefox/WebKit）。
-- `uia`：Windows 原生应用无障碍树自动化。
+Agent-Controller 内置多个 MCP server，作为普通 Skill 暴露给 LLM，通过 `skill(name="<server>", args={...})` 调用：
 
-Agent 通过 `skill(name="playwright", args={...})` / `skill(name="uia", args={...})` 调用。
+| Server         | 能力                                              | 默认  | 依赖 / 门控                                          |
+| -------------- | ------------------------------------------------- | ----- | ---------------------------------------------------- |
+| `playwright`   | 浏览器自动化（Chromium/Firefox/WebKit）           | 开    | `MCP_PLAYWRIGHT_ENABLED`                             |
+| `uia`          | Windows 原生应用无障碍树自动化                     | 开    | `MCP_UIA_ENABLED`（仅 Windows）                     |
+| `context7`     | 库 / 框架文档检索                                 | 开    | `MCP_CONTEXT7_ENABLED`（公共 API，可选 key 提额度）  |
+| `duckduckgo`   | 免 key 网页搜索 + 取正文                           | 开    | `MCP_DUCKDUCKGO_ENABLED`（`ddgs` 库）               |
+| `open_websearch` | 免 key 多引擎搜索（bing/baidu/brave… 大陆兜底）  | 关    | `MCP_OPEN_WEBSEARCH_ENABLED`（需 Node/npx）         |
+| `firecrawl`    | 网页抓取 / 搜索 / 抽取 / 爬取                      | 关    | `MCP_FIRECRAWL_ENABLED` + `FIRECRAWL_API_KEY`/URL   |
 
-同时，Agent-Controller 也可作为 MCP server 被 Claude Desktop 调用：
+## Web 搜索与联网
+
+Agent 可通过多个 Skill 联网。按「是否可达 / 是否需要 key 或运行时」选择，LLM 会自行挑选，也可在任务里指定：
+
+- **`duckduckgo`**（默认开，免 key）——首选。`duckduckgo_search`（查询→标题/URL/摘要）、`duckduckgo_fetch_content`（URL→正文）。基于 `ddgs` 库，无需任何配置。
+- **`open_websearch`**（默认关，免 key，多引擎）——DuckDuckGo 被墙（如中国大陆）时的兜底。覆盖 bing/baidu/brave/exa/duckduckgo/csdn/juejin/startpage/sogou。需要 Node/npx 运行时，`.env` 里置 `MCP_OPEN_WEBSEARCH_ENABLED=true` 后经 `npx -y open-websearch@latest` 启动。工具：`search`、`fetchWebContent`、`fetchGithubReadme`、`fetchCsdnArticle`、`fetchJuejinArticle`、`fetchLinuxDoArticle`。
+- **`open_websearch_setup`**（常驻，无需 MCP）——当 `open_websearch` 报告不可用时调用它，会返回体检结果（Node/npx 是否就绪）+ `.env` 配置 + 代理设置指引。
+- **`firecrawl`**（默认关，需 key）——高质量抓取/搜索/抽取/爬取。需 `FIRECRAWL_API_KEY`（云端）或 `FIRECRAWL_API_URL`（自托管），二者皆空则不启动。
+- **`ScrapeTool`**（零依赖兜底）——已知单个 URL 时的轻量抓取，私网地址被阻断。
+
+> 首次启用 `open_websearch` / `firecrawl` 时，`npx` 会先下载对应包（冷启动较慢，属正常）；下载缓存后启动降到数秒内。
+
+Agent-Controller 也可反过来作为 MCP server 被 Claude Desktop 调用：
 
 ```json
 {
@@ -252,3 +325,45 @@ Skill 系统支持从 `.claude/skills/agent_controller/` 加载外部 Skill 入�
 - [X] 代码能力与内置 Skill 系统（Python/Shell、文件、测试、skill 调用）
 - [X] Playwright/UIA MCP 内置 skill 与对外 MCP host
 - [ ] 跨平台执行层（macOS / Linux）
+
+## 打包与分发
+
+项目支持在 **Windows** 上生成自包含的可迁移包（目标机无需 `pip install`）。构建需要本机已安装 `conda` 与 `conda-pack`，并联网下载便携 Node.js 和模型权重。
+
+```bash
+# CPU 包：默认包含 easyocr + Florence-2 caption 权重，不包含 OmniParser 检测权重
+python scripts/build_bundle.py --profile cpu --output dist
+
+# CPU 最小包：同时跳过 caption 权重（如果不需要图标描述）
+python scripts/build_bundle.py --profile cpu --output dist --no-caption
+
+# GPU 全量包（含本地视觉模型 llama-server + Kimi-VL/UI-TARS）
+# 需要以下 5 个环境变量全部指向实际文件，否则改用 --skip-vision
+set VISION_GROUNDING_GGUF=path\to\ui-tars-q4.gguf
+set VISION_GROUNDING_MMPROJ=path\to\ui-tars-mmproj.gguf
+set VISION_LOOK_GGUF=path\to\kimi-vl-q4.gguf
+set VISION_LOOK_MMPROJ=path\to\kimi-vl-mmproj.gguf
+set LLAMA_SERVER_BIN=path\to\llama-server.exe
+python scripts/build_bundle.py --profile gpu --output dist
+
+# GPU 包但跳过本地视觉模型（仍然包含 OmniParser 检测/描述权重）
+python scripts/build_bundle.py --profile gpu --output dist --skip-vision
+```
+
+产物：
+
+- `dist/agent-controller-cpu-win64.zip`
+- `dist/agent-controller-gpu-win64.zip`
+
+目标机使用：
+
+1. 解压 zip 到任意目录（路径不要含中文或空格）。
+2. 双击包内的 `agent-controller.cmd`，首次会自动 `conda-unpack` 并复制 `.env.example -> .env`，然后退出提示你编辑配置。
+3. 编辑 `.env` 填入 `LLM_API_KEY`；GPU 全量包默认已把视觉服务指向 `localhost:8000`（UI-TARS grounding）和 `:8001`（Kimi-VL look）。
+4. 再次双击 `agent-controller.cmd` 即可运行；GPU 全量包如需本地视觉服务，先运行 `start-vision.cmd`。
+5. 命令行（在 cmd 中）：`agent-controller "打开计算器，计算 1+1"` 或 `agent-controller chat`。
+
+> 注意：
+> - `.env` 不会被打进包；随包只有 `.env.example`，避免泄漏密钥。
+> - `--caption` / `--no-caption` 控制是否下载 Florence-2 图标描述权重（默认下载）。
+> - `--skip-vision` 仅对 GPU 有意义；跳过本地视觉模型后 `start-vision.cmd` 无效。
