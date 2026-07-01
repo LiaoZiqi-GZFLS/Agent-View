@@ -24,12 +24,16 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-ocr-cpu = ["easyocr>=1.7.0"]
+ocr-cpu = [
+    "easyocr>=1.7.0",
+    "pytesseract>=0.3.10",
+]
 ocr-gpu = [
     "paddlepaddle-gpu>=2.6.0",
     "nvidia-cudnn-cu12==9.9.*",
     "nvidia-cuda-nvrtc-cu12",
     "paddleocr>=2.7.0",
+    "pytesseract>=0.3.10",
 ]
 detect = [
     "ultralytics>=8.0.0",
@@ -45,6 +49,7 @@ mcp = [
 web = ["ddgs"]
 all-cpu = [
     "easyocr>=1.7.0",
+    "pytesseract>=0.3.10",
     "mcp>=1.0.0",
     "playwright>=1.40.0",
     "uiautomation>=2.0.20",
@@ -56,6 +61,7 @@ all-gpu = [
     "nvidia-cudnn-cu12==9.9.*",
     "nvidia-cuda-nvrtc-cu12",
     "paddleocr>=2.7.0",
+    "pytesseract>=0.3.10",
     "ultralytics>=8.0.0",
     "torch>=2.0.0",
     "torchvision>=0.15.0",
@@ -69,6 +75,7 @@ dev = [
     "pytest>=7.0.0",
     "segno>=1.5.0",
     "easyocr>=1.7.0",
+    "pytesseract>=0.3.10",
     "mcp>=1.0.0",
     "playwright>=1.40.0",
     "uiautomation>=2.0.20",

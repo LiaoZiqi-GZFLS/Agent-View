@@ -61,9 +61,11 @@ class Settings(BaseSettings):
     perception_uia_max_items: int = 0        # list/tree items 注入上限（0=不注入 items）
 
     # OCR
-    # OCR: "auto" selects GPU PaddleOCR -> CPU EasyOCR -> CPU PaddleOCR.
-    # Explicit "paddleocr"/"easyocr" bypasses auto-detection.
-    ocr_backend: Literal["auto", "paddleocr", "easyocr"] = "auto"
+    # OCR: "auto" selects GPU PaddleOCR -> CPU EasyOCR -> Tesseract -> CPU
+    # PaddleOCR. Explicit "paddleocr"/"easyocr"/"tesseract" bypasses
+    # auto-detection. "tesseract" is a pure-CPU lightweight fallback (chi_sim+eng)
+    # that requires pytesseract + a system tesseract binary.
+    ocr_backend: Literal["auto", "paddleocr", "easyocr", "tesseract"] = "auto"
 
     # OCR device for PaddleOCR: "auto" uses GPU when a CUDA-enabled paddle build
     # is present (else CPU), "gpu" forces GPU, "cpu" forces CPU. Best-effort —

@@ -9,6 +9,7 @@ from agent_controller.perception.ocr import (
     OCRResult,
     EasyOCREngine,
     PaddleOCREngine,
+    TesseractEngine,
     get_ocr_engine,
     _ENGINE_CACHE,
     _resolve_auto_backend,
@@ -65,6 +66,79 @@ def test_ocr_recognizes_text_in_image():
     assert results[0].text == "Hello"
     assert results[0].bbox == (10, 15, 50, 30)
     assert results[0].confidence == 0.95
+
+
+def test_tesseract_engine_parses_image_to_data():
+    """TesseractEngine.recognize turns pytesseract image_to_data dicts into
+    OCRResults, dropping empty text and the -1 layout-only rows, and scaling
+    the 0-100 confidence to 0-1. We inject a fake pytesseract so the test needs
+    neither the package nor a system tesseract binary."""
+    img = Image.new("RGB", (200, 60), color="white")
+
+    class _FakeOutput:
+        DICT = "dict"
+
+    class _FakePytesseract:
+        Output = _FakeOutput
+
+        def image_to_data(self, image, lang=None, output_type=None):
+            return {
+                "text": ["Hello", "", "世界"],
+                "conf": ["95", "-1", "88"],
+                "left": [10, 0, 70],
+                "top": [15, 0, 15],
+                "width": [50, 0, 40],
+                "height": [30, 0, 30],
+            }
+
+    engine = TesseractEngine()
+    engine._pytesseract = _FakePytesseract()
+    results = engine.recognize(img)
+
+    assert [r.text for r in results] == ["Hello", "世界"]
+    assert results[0].bbox == (10, 15, 50, 30)
+    assert results[0].confidence == 0.95
+    assert results[1].bbox == (70, 15, 40, 30)
+
+
+def test_tesseract_engine_uses_chinese_english_lang():
+    """The default language pack must be chi_sim+eng."""
+    img = Image.new("RGB", (10, 10), color="white")
+    seen = {}
+
+    class _FakeOutput:
+        DICT = "dict"
+
+    class _FakePytesseract:
+        Output = _FakeOutput
+
+        def image_to_data(self, image, lang=None, output_type=None):
+            seen["lang"] = lang
+            return {"text": [], "conf": [], "left": [], "top": [], "width": [], "height": []}
+
+    engine = TesseractEngine()
+    engine._pytesseract = _FakePytesseract()
+    engine.recognize(img)
+
+    assert seen["lang"] == "chi_sim+eng"
+
+
+def test_auto_backend_falls_back_to_tesseract(monkeypatch):
+    # GPU paddle and EasyOCR probes fail; Tesseract probe succeeds and is chosen
+    # before CPU paddle.
+    def fake_probe(engine):
+        return isinstance(engine, TesseractEngine)
+
+    monkeypatch.setattr("agent_controller.perception.ocr._probe_engine", fake_probe)
+    engine, probed = _resolve_auto_backend()
+    assert isinstance(engine, TesseractEngine)
+    assert probed is True
+
+
+def test_get_ocr_engine_tesseract_backend():
+    _ENGINE_CACHE.pop("tesseract", None)
+    engine = get_ocr_engine("tesseract")
+    assert isinstance(engine, TesseractEngine)
 
 
 def test_get_ocr_engine_factory():

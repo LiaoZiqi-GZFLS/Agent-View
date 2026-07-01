@@ -52,6 +52,57 @@ class EasyOCREngine(BaseOCREngine):
         return results
 
 
+class TesseractEngine(BaseOCREngine):
+    """Pure-CPU OCR via the Tesseract engine (through ``pytesseract``).
+
+    Positioned as a lightweight CPU fallback between EasyOCR and CPU PaddleOCR
+    in the auto probe order. Recognizes Simplified Chinese + English by default
+    (``chi_sim+eng``). This is a thin wrapper — it needs both the ``pytesseract``
+    Python package *and* a system ``tesseract`` binary on PATH; when either is
+    missing, ``recognize`` raises and the auto resolver degrades to the next
+    backend, so nothing is bundled and no hard dependency is introduced.
+    """
+
+    def __init__(self, force_device: Optional[str] = None, lang: str = "chi_sim+eng"):
+        # force_device is accepted for API symmetry; Tesseract is always CPU.
+        self._force_device = force_device
+        self._lang = lang
+        self._pytesseract = None
+
+    def _lazy_init(self):
+        if self._pytesseract is None:
+            import pytesseract
+
+            self._pytesseract = pytesseract
+
+    def recognize(self, image: Image.Image) -> List[OCRResult]:
+        self._lazy_init()
+        pt = self._pytesseract
+        data = pt.image_to_data(
+            image, lang=self._lang, output_type=pt.Output.DICT
+        )
+        results: List[OCRResult] = []
+        n = len(data.get("text", []))
+        for i in range(n):
+            text = (data["text"][i] or "").strip()
+            if not text:
+                continue
+            try:
+                conf = float(data["conf"][i])
+            except (TypeError, ValueError):
+                conf = -1.0
+            if conf < 0:  # -1 marks non-text layout regions
+                continue
+            x = int(data["left"][i])
+            y = int(data["top"][i])
+            w = int(data["width"][i])
+            h = int(data["height"][i])
+            results.append(
+                OCRResult(text=text, bbox=(x, y, w, h), confidence=conf / 100.0)
+            )
+        return results
+
+
 def _to_list(value):
     """Coerce a numpy array (or array-like) to a plain Python list; pass through."""
     if value is None:
@@ -251,11 +302,12 @@ def _probe_engine(engine: BaseOCREngine) -> bool:
 def _resolve_auto_backend() -> tuple[BaseOCREngine, bool]:
     """Pick the first working OCR backend in priority order.
 
-    Order: GPU PaddleOCR -> CPU EasyOCR -> CPU PaddleOCR. The GPU paddle probe
-    uses ``force_device="gpu"`` and therefore does *not* silently fall back to
-    CPU inside PaddleOCREngine; if it raises (no CUDA, OOM, WinError 127 DLL
-    collision, etc.) we jump to EasyOCR, keeping the CPU path away from paddle
-    when possible.
+    Order: GPU PaddleOCR -> CPU EasyOCR -> Tesseract -> CPU PaddleOCR. The GPU
+    paddle probe uses ``force_device="gpu"`` and therefore does *not* silently
+    fall back to CPU inside PaddleOCREngine; if it raises (no CUDA, OOM, WinError
+    127 DLL collision, etc.) we jump to EasyOCR, then to the lightweight
+    Tesseract fallback (skipped when ``pytesseract``/the tesseract binary are
+    absent), keeping the CPU paddle path last.
 
     Returns ``(engine, probed)``. ``probed`` is ``True`` when the returned engine
     survived construction + a probe inference; ``False`` only for the absolute
@@ -265,6 +317,7 @@ def _resolve_auto_backend() -> tuple[BaseOCREngine, bool]:
     candidates = [
         ("paddleocr-gpu", lambda: PaddleOCREngine(force_device="gpu")),
         ("easyocr-cpu", EasyOCREngine),
+        ("tesseract-cpu", TesseractEngine),
         ("paddleocr-cpu", lambda: PaddleOCREngine(force_device="cpu")),
     ]
     for name, factory in candidates:
@@ -285,11 +338,12 @@ def _resolve_auto_backend() -> tuple[BaseOCREngine, bool]:
 def get_ocr_engine(backend: str | None = None) -> BaseOCREngine:
     """Return a cached OCR engine instance based on the backend or settings.
 
-    ``backend`` can be ``"auto"`` (default), ``"paddleocr"``, or ``"easyocr"``.
-    ``"auto"`` probes GPU PaddleOCR, then CPU EasyOCR, then CPU PaddleOCR, and
-    caches the first survivor so the heavy model cold start happens once. If all
-    candidates fail, the fallback engine is returned but *not* cached, so the
-    next call retries rather than permanently memoizing a broken engine.
+    ``backend`` can be ``"auto"`` (default), ``"paddleocr"``, ``"easyocr"``, or
+    ``"tesseract"``. ``"auto"`` probes GPU PaddleOCR, then CPU EasyOCR, then
+    Tesseract, then CPU PaddleOCR, and caches the first survivor so the heavy
+    model cold start happens once. If all candidates fail, the fallback engine is
+    returned but *not* cached, so the next call retries rather than permanently
+    memoizing a broken engine.
 
     The engine is memoized per backend at module level so the heavy model is
     built only once per process — re-creating a ``PaddleOCREngine`` on every
@@ -308,6 +362,11 @@ def get_ocr_engine(backend: str | None = None) -> BaseOCREngine:
         if probed:
             _ENGINE_CACHE[backend] = engine
         return engine
-    engine: BaseOCREngine = EasyOCREngine() if backend == "easyocr" else PaddleOCREngine()
+    if backend == "easyocr":
+        engine: BaseOCREngine = EasyOCREngine()
+    elif backend == "tesseract":
+        engine = TesseractEngine()
+    else:
+        engine = PaddleOCREngine()
     _ENGINE_CACHE[backend] = engine
     return engine

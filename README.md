@@ -112,7 +112,7 @@ python examples/calculator_example.py     # 与 CLI 相同流程的脚本版
 - **Agent 框架**：[smolagents](https://github.com/huggingface/smolagents)（CodeAgent 模式）
 - **LLM 统一调用**：[litellm](https://docs.litellm.ai/)（参考 AIRI / xsai 的统一 provider 思路）
 - **截图**：mss + Pillow
-- **OCR**：`auto`（默认，依次探测 GPU PaddleOCR → CPU EasyOCR → CPU PaddleOCR，取首个可用）；也可用 `OCR_BACKEND` 显式指定 `paddleocr`（中文优，PaddleOCR 3.x API）或 `easyocr`
+- **OCR**：`auto`（默认，依次探测 GPU PaddleOCR → CPU EasyOCR → Tesseract → CPU PaddleOCR，取首个可用）；也可用 `OCR_BACKEND` 显式指定 `paddleocr`（中文优，PaddleOCR 3.x API）、`easyocr` 或 `tesseract`（纯 CPU 轻量兜底，识别 `chi_sim+eng`，需另装 pytesseract 及系统 tesseract 二进制，缺失时 auto 自动跳过）
 - **多模态兜底**：通过 `VISION_MODEL` 配置的 `look` 工具，markup 不够用时由 LLM 主动调用，可描述图像或定位元素坐标
 
 **本地视觉增强（可选）：**
@@ -141,7 +141,7 @@ python examples/calculator_example.py     # 与 CLI 相同流程的脚本版
 | `LLM_MODEL`                          | `deepseek/deepseek-chat`        | litellm 模型 ID                                                    |
 | `LLM_API_KEY`                        | —                                | LLM API Key                                                        |
 | `LLM_BASE_URL`                       | —                                | 可选自定义 base url                                                |
-| `OCR_BACKEND`                        | `auto`                          | `auto`（GPU paddle→CPU easyocr→CPU paddle）/ `paddleocr` / `easyocr` |
+| `OCR_BACKEND`                        | `auto`                          | `auto`（GPU paddle→CPU easyocr→tesseract→CPU paddle）/ `paddleocr` / `easyocr` / `tesseract` |
 | `DETECTOR_BACKEND`                   | `opencv`                        | `opencv` / `omniparser` / `mock`                             |
 | `VERIFY_ACTIONS`                     | `true`                          | 动作后截图对比，向 LLM 报告是否生效                                |
 | `MEMORY_ENABLED`                     | `true`                          | 记录成功任务路径，相似任务时供 LLM 参考                            |
