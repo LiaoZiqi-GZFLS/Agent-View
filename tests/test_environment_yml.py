@@ -1,7 +1,5 @@
 from pathlib import Path
 
-import pytest
-
 
 def _load_yaml(name: str):
     text = Path(name).read_text(encoding="utf-8")
