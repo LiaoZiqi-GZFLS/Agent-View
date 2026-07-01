@@ -26,7 +26,7 @@ TEMPLATES_DIR = REPO_ROOT / "scripts" / "bundle_templates"
 
 NODE_VERSION = "24.0.0"
 NODE_URL = f"https://nodejs.org/dist/v{NODE_VERSION}/node-v{NODE_VERSION}-win-x64.zip"
-# SHA256 of node-v{NODE_VERSION}-win-x64.zip from
+# SHA256 of node-v{NODE_VERSION}-win-x64.zip (substitute NODE_VERSION) from
 # https://nodejs.org/dist/v{NODE_VERSION}/SHASUMS256.txt
 # Update this whenever NODE_VERSION changes.
 NODE_SHA256 = "3d0fff80c87bb9a8d7f49f2f27832aa34a1477d137af46f5b14df5498be81304"
@@ -181,10 +181,11 @@ def warm_npx_cache(bundle_root: Path):
     npm = bundle_root / "node" / "npm.cmd"
     env = os.environ.copy()
     env["npm_config_cache"] = str(bundle_root / "npm-cache")
-    # We warm the npm content cache with the exact top-level package versions
-    # the manager will request. Runtime uses "npx --prefer-offline", which uses
-    # the cache when possible but may still contact the registry for metadata
-    # or missing transitive dependencies. Fully offline use is best-effort.
+    # Warm the npm content cache with the exact top-level package versions the
+    # manager will request. Runtime uses "npx --prefer-offline", which prefers
+    # the cache but may still contact the registry for metadata or transitive
+    # dependencies that are not cached. Fully offline use is best-effort; test
+    # air-gapped deployments before relying on them.
     for pkg in NPX_MCP_PACKAGES:
         result = subprocess.run(
             [str(npm), "cache", "add", pkg],
@@ -356,7 +357,15 @@ def main(argv=None):
 
     try:
         zip_path = build_bundle(args.profile, args.output, skip_vision=args.skip_vision, caption=args.caption)
-    except (NodeIntegrityError, NpmCacheError, VisionAssetError, BuildStepError, NodeDownloadError) as exc:
+    except (
+        NodeDownloadError,
+        NodeIntegrityError,
+        NpmCacheError,
+        VisionAssetError,
+        BuildStepError,
+        OSError,
+        shutil.Error,
+    ) as exc:
         raise SystemExit(f"Bundle build failed: {exc}") from exc
     print(f"Built {zip_path}")
     return 0

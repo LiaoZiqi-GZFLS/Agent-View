@@ -10,11 +10,15 @@ import pytest
 from scripts.build_bundle import (
     NODE_SHA256,
     NODE_VERSION,
+    NPX_MCP_PACKAGES,
     BuildStepError,
+    NodeDownloadError,
     NodeIntegrityError,
     NpmCacheError,
     ShasumsFetchError,
     VisionAssetError,
+    _download_file,
+    _fetch_shasums,
     _parse_shasums,
     _sha256_of,
     copy_vision_assets,
@@ -98,6 +102,19 @@ def test_cli_rejects_non_windows(monkeypatch):
         main(["--profile", "cpu"])
 
 
+def test_main_catches_os_error(monkeypatch):
+    def fake_build_bundle(*args, **kwargs):
+        raise PermissionError("denied")
+
+    monkeypatch.setattr("scripts.build_bundle.build_bundle", fake_build_bundle)
+    monkeypatch.setattr(
+        "scripts.build_bundle.shutil.which", lambda tool: "/usr/bin/" + tool
+    )
+    monkeypatch.setattr("scripts.build_bundle.sys.platform", "win32")
+    with pytest.raises(SystemExit, match="Bundle build failed"):
+        main(["--profile", "cpu", "--output", "/tmp/out"])
+
+
 def test_warm_npx_cache_warms_both_packages(tmp_path, monkeypatch):
     calls = []
 
@@ -133,7 +150,6 @@ def test_download_file_wraps_network_error(tmp_path, monkeypatch):
     def fake_urlopen(url, timeout=None):
         raise urllib.error.URLError("no network")
     monkeypatch.setattr("scripts.build_bundle.urllib.request.urlopen", fake_urlopen)
-    from scripts.build_bundle import NodeDownloadError, _download_file
     with pytest.raises(NodeDownloadError, match="no network"):
         _download_file("https://example.com/node.zip", tmp_path / "node.zip")
     assert not (tmp_path / "node.zip.part").exists()
@@ -264,12 +280,6 @@ def test_run_translates_called_process_error(monkeypatch):
 
 
 def test_npx_cache_versions_match_manager_launch_specs(monkeypatch):
-    from agent_controller.mcp.manager import (
-        FIRECRAWL_MCP_VERSION,
-        OPEN_WEBSEARCH_VERSION,
-    )
-    from scripts.build_bundle import NPX_MCP_PACKAGES
-
     assert f"open-websearch@{OPEN_WEBSEARCH_VERSION}" in NPX_MCP_PACKAGES
     assert f"firecrawl-mcp@{FIRECRAWL_MCP_VERSION}" in NPX_MCP_PACKAGES
 
@@ -278,6 +288,5 @@ def test_fetch_shasums_wraps_urlopen_error(monkeypatch):
     def fake_urlopen(url, timeout=None):
         raise urllib.error.URLError("down")
     monkeypatch.setattr("scripts.build_bundle.urllib.request.urlopen", fake_urlopen)
-    from scripts.build_bundle import ShasumsFetchError, _fetch_shasums
     with pytest.raises(ShasumsFetchError, match="down"):
         _fetch_shasums("24.0.0")
