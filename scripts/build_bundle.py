@@ -21,6 +21,9 @@ TEMPLATES_DIR = REPO_ROOT / "scripts" / "bundle_templates"
 
 NODE_VERSION = "24.0.0"
 NODE_URL = f"https://nodejs.org/dist/v{NODE_VERSION}/node-v{NODE_VERSION}-win-x64.zip"
+# SHA256 of node-v{NODE_VERSION}-win-x64.zip from
+# https://nodejs.org/dist/v{NODE_VERSION}/SHASUMS256.txt
+# Update this whenever NODE_VERSION changes.
 NODE_SHA256 = "3d0fff80c87bb9a8d7f49f2f27832aa34a1477d137af46f5b14df5498be81304"
 
 
@@ -88,13 +91,25 @@ def download_portable_node(bundle_root: Path):
             f"Node zip SHA256 mismatch with pinned constant: expected {NODE_SHA256}, got {actual_hash}"
         )
 
-    expected_hash = _fetch_shasums(NODE_VERSION).get(f"node-v{NODE_VERSION}-win-x64.zip")
+    try:
+        shasums = _fetch_shasums(NODE_VERSION)
+        fetched = True
+    except SystemExit as exc:
+        print(
+            f"Warning: could not fetch SHASUMS256.txt cross-check: {exc}; "
+            "proceeding with pinned constant only",
+            file=sys.stderr,
+        )
+        shasums = {}
+        fetched = False
+
+    expected_hash = shasums.get(f"node-v{NODE_VERSION}-win-x64.zip")
     if expected_hash:
         if actual_hash.lower() != expected_hash.lower():
             raise SystemExit(
                 f"Node zip SHA256 mismatch with nodejs.org SHASUMS: expected {expected_hash}, got {actual_hash}"
             )
-    else:
+    elif fetched:
         print(
             "Warning: no SHA256 entry found in SHASUMS256.txt; "
             "proceeding with pinned constant only",

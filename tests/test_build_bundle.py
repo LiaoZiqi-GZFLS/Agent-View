@@ -116,16 +116,22 @@ def _dummy_zip_hash(zip_path: Path) -> str:
     return hashlib.sha256(zip_path.read_bytes()).hexdigest()
 
 
-def test_download_portable_node_hash_mismatch(tmp_path, monkeypatch):
-    src_dir = tmp_path / "src"
-    src_dir.mkdir()
-    zip_path = src_dir / "node.zip"
+@pytest.fixture
+def dummy_node_zip(tmp_path):
+    src = tmp_path / "src"
+    src.mkdir()
+    zip_path = src / "node.zip"
     _make_dummy_zip(zip_path)
     real_hash = _dummy_zip_hash(zip_path)
 
     def fake_download(url, dest, timeout=300):
         shutil.copy(zip_path, dest)
 
+    return zip_path, real_hash, fake_download
+
+
+def test_download_portable_node_hash_mismatch(tmp_path, monkeypatch, dummy_node_zip):
+    zip_path, real_hash, fake_download = dummy_node_zip
     monkeypatch.setattr("scripts.build_bundle._download_file", fake_download)
     monkeypatch.setattr("scripts.build_bundle.NODE_SHA256", real_hash)
     monkeypatch.setattr(
@@ -136,34 +142,19 @@ def test_download_portable_node_hash_mismatch(tmp_path, monkeypatch):
         download_portable_node(tmp_path)
 
 
-def test_download_portable_node_missing_hash(tmp_path, monkeypatch):
-    src_dir = tmp_path / "src"
-    src_dir.mkdir()
-    zip_path = src_dir / "node.zip"
-    _make_dummy_zip(zip_path)
-    real_hash = _dummy_zip_hash(zip_path)
-
-    def fake_download(url, dest, timeout=300):
-        shutil.copy(zip_path, dest)
-
+def test_download_portable_node_missing_hash(tmp_path, monkeypatch, dummy_node_zip, capsys):
+    zip_path, real_hash, fake_download = dummy_node_zip
     monkeypatch.setattr("scripts.build_bundle._download_file", fake_download)
     monkeypatch.setattr("scripts.build_bundle.NODE_SHA256", real_hash)
     monkeypatch.setattr("scripts.build_bundle._fetch_shasums", lambda v: {})
     download_portable_node(tmp_path)
     assert (tmp_path / "node").is_dir()
     assert (tmp_path / "node" / "README.txt").read_text() == "node"
+    assert "proceeding with pinned constant only" in capsys.readouterr().err
 
 
-def test_download_portable_node_happy_path(tmp_path, monkeypatch):
-    src_dir = tmp_path / "src"
-    src_dir.mkdir()
-    zip_path = src_dir / "node.zip"
-    _make_dummy_zip(zip_path)
-    real_hash = _dummy_zip_hash(zip_path)
-
-    def fake_download(url, dest, timeout=300):
-        shutil.copy(zip_path, dest)
-
+def test_download_portable_node_happy_path(tmp_path, monkeypatch, dummy_node_zip):
+    zip_path, real_hash, fake_download = dummy_node_zip
     monkeypatch.setattr("scripts.build_bundle._download_file", fake_download)
     monkeypatch.setattr("scripts.build_bundle.NODE_SHA256", real_hash)
     monkeypatch.setattr(
@@ -175,16 +166,8 @@ def test_download_portable_node_happy_path(tmp_path, monkeypatch):
     assert (tmp_path / "node" / "README.txt").read_text() == "node"
 
 
-def test_download_portable_node_constant_mismatch(tmp_path, monkeypatch):
-    src_dir = tmp_path / "src"
-    src_dir.mkdir()
-    zip_path = src_dir / "node.zip"
-    _make_dummy_zip(zip_path)
-    real_hash = _dummy_zip_hash(zip_path)
-
-    def fake_download(url, dest, timeout=300):
-        shutil.copy(zip_path, dest)
-
+def test_download_portable_node_constant_mismatch(tmp_path, monkeypatch, dummy_node_zip):
+    zip_path, real_hash, fake_download = dummy_node_zip
     monkeypatch.setattr("scripts.build_bundle._download_file", fake_download)
     monkeypatch.setattr("scripts.build_bundle.NODE_SHA256", "deadbeef")
     monkeypatch.setattr(
@@ -193,3 +176,16 @@ def test_download_portable_node_constant_mismatch(tmp_path, monkeypatch):
     )
     with pytest.raises(SystemExit):
         download_portable_node(tmp_path)
+
+
+def test_download_portable_node_shasums_fetch_failure(tmp_path, monkeypatch, dummy_node_zip, capsys):
+    zip_path, real_hash, fake_download = dummy_node_zip
+    monkeypatch.setattr("scripts.build_bundle._download_file", fake_download)
+    monkeypatch.setattr("scripts.build_bundle.NODE_SHA256", real_hash)
+    monkeypatch.setattr(
+        "scripts.build_bundle._fetch_shasums",
+        lambda v: (_ for _ in ()).throw(SystemExit("network down")),
+    )
+    download_portable_node(tmp_path)
+    assert (tmp_path / "node" / "README.txt").read_text() == "node"
+    assert "proceeding with pinned constant only" in capsys.readouterr().err
