@@ -31,6 +31,14 @@ NODE_URL = f"https://nodejs.org/dist/v{NODE_VERSION}/node-v{NODE_VERSION}-win-x6
 # Update this whenever NODE_VERSION changes.
 NODE_SHA256 = "3d0fff80c87bb9a8d7f49f2f27832aa34a1477d137af46f5b14df5498be81304"
 
+# Exact package specs the runtime manager will request via npx. Kept as a
+# module-level tuple so tests can assert it stays in sync with the manager's
+# version constants.
+NPX_MCP_PACKAGES = (
+    f"open-websearch@{OPEN_WEBSEARCH_VERSION}",
+    f"firecrawl-mcp@{FIRECRAWL_MCP_VERSION}",
+)
+
 
 class BuildStepError(Exception):
     """Raised when a build subprocess step (conda, pip, weights download) fails."""
@@ -89,9 +97,9 @@ def _download_file(url: str, dest: Path, timeout: int = 300):
                         if not chunk:
                             break
                         f.write(chunk)
-            os.replace(part, dest)
         except Exception as exc:
             raise NodeDownloadError(f"Failed to download {url}: {exc}") from exc
+        os.replace(part, dest)
     finally:
         part.unlink(missing_ok=True)
 
@@ -123,6 +131,7 @@ def _fetch_shasums(version: str) -> dict:
 def download_portable_node(bundle_root: Path):
     node_zip = bundle_root / "node.zip"
     extracted = bundle_root / f"node-v{NODE_VERSION}-win-x64"
+    success = False
     try:
         _download_file(NODE_URL, node_zip, timeout=300)
 
@@ -160,26 +169,23 @@ def download_portable_node(bundle_root: Path):
         node_dir = bundle_root / "node"
         shutil.rmtree(node_dir, ignore_errors=True)
         extracted.rename(node_dir)
+        success = True
     finally:
         node_zip.unlink(missing_ok=True)
         # If unpacking/rename failed, don't leave a stale extracted tree behind.
-        shutil.rmtree(extracted, ignore_errors=True)
+        if not success:
+            shutil.rmtree(extracted, ignore_errors=True)
 
 
 def warm_npx_cache(bundle_root: Path):
     npm = bundle_root / "node" / "npm.cmd"
     env = os.environ.copy()
     env["npm_config_cache"] = str(bundle_root / "npm-cache")
-    # We warm the npm content cache with the exact versions the manager will
-    # request. "--prefer-offline" at runtime uses the cache when present but
-    # falls back to the network on a miss, which is the safest default for both
-    # bundled and development installs. For fully air-gapped targets, ensure the
-    # build machine and target use the same npm cache contents.
-    # Pin to exact versions for reproducible bundles (must match manager.py).
-    for pkg in (
-        f"open-websearch@{OPEN_WEBSEARCH_VERSION}",
-        f"firecrawl-mcp@{FIRECRAWL_MCP_VERSION}",
-    ):
+    # We warm the npm content cache with the exact top-level package versions
+    # the manager will request. Runtime uses "npx --prefer-offline", which uses
+    # the cache when possible but may still contact the registry for metadata
+    # or missing transitive dependencies. Fully offline use is best-effort.
+    for pkg in NPX_MCP_PACKAGES:
         result = subprocess.run(
             [str(npm), "cache", "add", pkg],
             env=env,

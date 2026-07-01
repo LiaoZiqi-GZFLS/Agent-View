@@ -261,3 +261,23 @@ def test_run_translates_called_process_error(monkeypatch):
     monkeypatch.setattr("scripts.build_bundle.subprocess.run", fake_run)
     with pytest.raises(BuildStepError):
         run(["false"])
+
+
+def test_npx_cache_versions_match_manager_launch_specs(monkeypatch):
+    from agent_controller.mcp.manager import (
+        FIRECRAWL_MCP_VERSION,
+        OPEN_WEBSEARCH_VERSION,
+    )
+    from scripts.build_bundle import NPX_MCP_PACKAGES
+
+    assert f"open-websearch@{OPEN_WEBSEARCH_VERSION}" in NPX_MCP_PACKAGES
+    assert f"firecrawl-mcp@{FIRECRAWL_MCP_VERSION}" in NPX_MCP_PACKAGES
+
+
+def test_fetch_shasums_wraps_urlopen_error(monkeypatch):
+    def fake_urlopen(url, timeout=None):
+        raise urllib.error.URLError("down")
+    monkeypatch.setattr("scripts.build_bundle.urllib.request.urlopen", fake_urlopen)
+    from scripts.build_bundle import ShasumsFetchError, _fetch_shasums
+    with pytest.raises(ShasumsFetchError, match="down"):
+        _fetch_shasums("24.0.0")

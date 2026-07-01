@@ -16,3 +16,12 @@ Agent-Controller 自包含包
 注意：
 - 不要把真实密钥的 .env 打包进分发产物；随包只有 .env.example。
 - 搜索类工具（duckduckgo/open_websearch）需要目标机联网。
+
+Offline use of bundled MCP servers
+----------------------------------
+The bundle pre-warms the npm cache for the pinned versions of the external
+MCP servers (open-websearch and firecrawl-mcp). At runtime the manager uses
+"npx --prefer-offline -y <pkg>@<version>" so it will use the warmed cache
+when possible. If a transitive dependency or npm metadata is not present in
+the cache, npx may fall back to the network; fully air-gapped targets should
+smoke-test the bundle before deployment.
