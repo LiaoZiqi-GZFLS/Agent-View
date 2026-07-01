@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 from scripts.build_bundle import (
+    NODE_SHA256,
     NODE_VERSION,
     _parse_shasums,
     _sha256_of,
@@ -111,11 +112,22 @@ def _make_dummy_zip(path: Path):
         zf.writestr(f"node-v{NODE_VERSION}-win-x64/README.txt", "node")
 
 
+def _dummy_zip_hash(zip_path: Path) -> str:
+    return hashlib.sha256(zip_path.read_bytes()).hexdigest()
+
+
 def test_download_portable_node_hash_mismatch(tmp_path, monkeypatch):
+    src_dir = tmp_path / "src"
+    src_dir.mkdir()
+    zip_path = src_dir / "node.zip"
+    _make_dummy_zip(zip_path)
+    real_hash = _dummy_zip_hash(zip_path)
+
     def fake_download(url, dest, timeout=300):
-        _make_dummy_zip(dest)
+        shutil.copy(zip_path, dest)
 
     monkeypatch.setattr("scripts.build_bundle._download_file", fake_download)
+    monkeypatch.setattr("scripts.build_bundle.NODE_SHA256", real_hash)
     monkeypatch.setattr(
         "scripts.build_bundle._fetch_shasums",
         lambda v: {f"node-v{NODE_VERSION}-win-x64.zip": "deadbeef"},
@@ -125,13 +137,21 @@ def test_download_portable_node_hash_mismatch(tmp_path, monkeypatch):
 
 
 def test_download_portable_node_missing_hash(tmp_path, monkeypatch):
+    src_dir = tmp_path / "src"
+    src_dir.mkdir()
+    zip_path = src_dir / "node.zip"
+    _make_dummy_zip(zip_path)
+    real_hash = _dummy_zip_hash(zip_path)
+
     def fake_download(url, dest, timeout=300):
-        _make_dummy_zip(dest)
+        shutil.copy(zip_path, dest)
 
     monkeypatch.setattr("scripts.build_bundle._download_file", fake_download)
+    monkeypatch.setattr("scripts.build_bundle.NODE_SHA256", real_hash)
     monkeypatch.setattr("scripts.build_bundle._fetch_shasums", lambda v: {})
-    with pytest.raises(SystemExit):
-        download_portable_node(tmp_path)
+    download_portable_node(tmp_path)
+    assert (tmp_path / "node").is_dir()
+    assert (tmp_path / "node" / "README.txt").read_text() == "node"
 
 
 def test_download_portable_node_happy_path(tmp_path, monkeypatch):
@@ -139,12 +159,13 @@ def test_download_portable_node_happy_path(tmp_path, monkeypatch):
     src_dir.mkdir()
     zip_path = src_dir / "node.zip"
     _make_dummy_zip(zip_path)
-    real_hash = hashlib.sha256(zip_path.read_bytes()).hexdigest()
+    real_hash = _dummy_zip_hash(zip_path)
 
     def fake_download(url, dest, timeout=300):
         shutil.copy(zip_path, dest)
 
     monkeypatch.setattr("scripts.build_bundle._download_file", fake_download)
+    monkeypatch.setattr("scripts.build_bundle.NODE_SHA256", real_hash)
     monkeypatch.setattr(
         "scripts.build_bundle._fetch_shasums",
         lambda v: {f"node-v{NODE_VERSION}-win-x64.zip": real_hash},
@@ -152,3 +173,23 @@ def test_download_portable_node_happy_path(tmp_path, monkeypatch):
     download_portable_node(tmp_path)
     assert (tmp_path / "node").is_dir()
     assert (tmp_path / "node" / "README.txt").read_text() == "node"
+
+
+def test_download_portable_node_constant_mismatch(tmp_path, monkeypatch):
+    src_dir = tmp_path / "src"
+    src_dir.mkdir()
+    zip_path = src_dir / "node.zip"
+    _make_dummy_zip(zip_path)
+    real_hash = _dummy_zip_hash(zip_path)
+
+    def fake_download(url, dest, timeout=300):
+        shutil.copy(zip_path, dest)
+
+    monkeypatch.setattr("scripts.build_bundle._download_file", fake_download)
+    monkeypatch.setattr("scripts.build_bundle.NODE_SHA256", "deadbeef")
+    monkeypatch.setattr(
+        "scripts.build_bundle._fetch_shasums",
+        lambda v: {f"node-v{NODE_VERSION}-win-x64.zip": real_hash},
+    )
+    with pytest.raises(SystemExit):
+        download_portable_node(tmp_path)
