@@ -66,7 +66,50 @@ agent-controller = "agent_controller.cli:main"
 **关键取舍：**
 
 - `paddleocr` 从核心 dep **移入 `[ocr-gpu]`**；CPU 档用 easyocr。与 `OCR_BACKEND=auto` 的"GPU paddle → CPU easyocr"降级链一致。
-- **`caption`（Florence-2）不进任何分组。** 它钉死 `transformers==4.49`，与框架其它部分冲突，保持现有"独立 venv + requirements-caption.txt"隔离，仅文档说明。
+- **`caption`（Florence-2）不进主 env 分组。** 它钉死 `transformers==4.49`，与主 env 现代 transformers（vLLM/llama 生态需要）冲突。方案改为：主代码不直接 import transformers，而是通过 **子进程 worker + 独立 `env-caption/`** 调用 caption，物理隔离两个 Python 环境（见 §3.3）。
+
+### 3.3 caption 子进程 worker（`env-caption/`）
+
+**为什么必须隔离：**
+
+`IconCaptioner` 依赖 `transformers==4.49.0`，而主 conda 环境（GPU 档含 vLLM/llama.cpp 服务端生态）需要现代 `transformers>=4.50`，两者装在一个 env 里 `AutoModelForCausalLM.from_pretrained` 会冲突并可能触发 Florence-2 KV-cache 错误。
+
+**隔离机制：**
+
+- 主进程 `IconCaptioner.caption()` 不再直接 import transformers；改为把待 caption 的图像 crop 写到临时 PNG，然后启动子进程：
+
+  ```
+  env-caption\Scripts\python.exe scripts\caption_worker.py
+      --image  <tmp.png>
+      --bboxes-json "[[l,t,w,h], ...]"
+      --weights weights\icon_caption_florence
+      --device  cuda|cpu
+  ```
+
+- `caption_worker.py` 在自己的进程空间加载 `transformers==4.49.0` 与 Florence-2 权重，推理完成后把结果以 JSON 数组写回 stdout。
+- 主进程用 `subprocess.run(..., check=False, timeout=CAPTION_TIMEOUT)` 读取 stdout，失败/超时返回空列表，主任务 best-effort 降级。
+
+**bundle 内目录：**
+
+```
+agent-controller-<profile>-win64/
+├── env/                  # 主 conda env（无 transformers 4.49）
+├── env-caption/          # 独立 venv：requirements-caption.txt + torch
+│   └── Scripts/python.exe
+├── scripts/caption_worker.py
+└── weights/icon_caption_florence/
+```
+
+CPU 档若启用 caption 也需要 `env-caption/`（Florence-2 CPU 同样要 transformers 4.49），只是权重本身也可共用；因此 `env-caption/` 是**两档共有的可选组件**。
+
+**`env-caption/` 构建方式：**
+
+```bash
+python -m venv env-caption --system-site-packages
+env-caption\Scripts\python -m pip install -r requirements-caption.txt
+```
+
+`--system-site-packages` 继承主 env 的 Pillow/numpy 等，但 venv 内的 `transformers==4.49.0` 会覆盖主 env 的 transformers，从而实现隔离。
 
 **保留 `requirements.txt`** 作为 core-only 安装路径（不变）。
 
@@ -76,7 +119,7 @@ agent-controller = "agent_controller.cli:main"
 
 构建脚本产出两个 zip：
 
-- `agent-controller-cpu-win64.zip` — opencv 检测 + easyocr，无 GPU/权重依赖，体积小（数百 MB 级）。
+- `agent-controller-cpu-win64.zip` — opencv 检测 + easyocr + 可选 caption，无 GPU/视觉服务依赖，体积较小（数 GB 级，主要来自 caption 权重）。
 - `agent-controller-gpu-win64.zip` — paddle-gpu + cudnn/nvrtc + OmniParser 权重 + **本地视觉服务模型与运行时**，体积**几十 GB 级**（用户已知悉并接受）。
 
 ### 4.2 包内目录布局
@@ -89,17 +132,22 @@ agent-controller-<profile>-win64/
 │   ├── python.exe
 │   ├── Scripts/conda-unpack.exe  # 首次运行做路径重定位
 │   └── ...（本包已 pip install 进此环境）
+├── env-caption/                  # 独立 venv：transformers==4.49 + torch
+│   └── Scripts/python.exe
 ├── node/                         # 便携 Node（解压版 node-vXX-win-x64）
 │   └── npx.cmd ...
 ├── npm-cache/                    # 预热的 npx 缓存（open-websearch/firecrawl 包）
+├── scripts/                      # 子进程 worker 等打包脚本
+│   └── caption_worker.py
 ├── weights/                      # 仅 GPU 档：OmniParser 权重（预取）
+│   └── icon_caption_florence/    # 仅当启用 caption 时需要
 ├── vision-models/                # 仅 GPU 档：Kimi-VL / UI-TARS GGUF 权重
 ├── llama/                        # 仅 GPU 档：llama.cpp llama-server.exe 运行时
 ├── .env.example                  # 随包模板（不含真实密钥）
 └── README-bundle.txt             # 目标机使用说明
 ```
 
-CPU 档省略 `weights/`、`vision-models/`、`llama/`、`start-vision.cmd`。
+CPU 档省略 `weights/`、`vision-models/`、`llama/`、`start-vision.cmd`，但**可以保留 `env-caption/` + `weights/icon_caption_florence/`** 以支持 `OMNIPARSER_ENABLE_CAPTION=true`（Florence-2 的 transformers 4.49 隔离与 GPU/CPU 无关）。
 
 ### 4.3 各"外挂"的打包策略
 
@@ -108,9 +156,11 @@ CPU 档省略 `weights/`、`vision-models/`、`llama/`、`start-vision.cmd`。
 | OmniParser 权重 | 构建时 `download_omniparser_weights.py` 预取进 `weights/`，`.env` 指过去 | 完全离线 |
 | Node/npx MCP | 便携 Node 进 `node/`，启动器加进 PATH；构建时预热 `npm-cache/` | 包离线，搜索本身需联网（搜索性质，非打包可解） |
 | **本地视觉服务（GPU 档）** | GGUF 权重进 `vision-models/`，`llama-server.exe` 进 `llama/`，`start-vision.cmd` 拉起 `:8000`(UI-TARS)/`:8001`(Kimi-VL)，`.env` 指 localhost | 完全离线 |
-| caption venv | 不进包（transformers 冲突），文档说明 | — |
+| **caption venv（两档）** | 独立 `env-caption/` + `scripts/caption_worker.py`；主进程子进程调用 `transformers==4.49`，与主 env 现代 transformers 物理隔离 | 完全离线（启动 caption 时不再联网） |
 
 **本地视觉服务细节：** GPU 档的 `.env.example` 预置 `VISION_BASE_URL=http://localhost:8001/v1`、`GROUNDING_UITARS_BASE_URL=http://localhost:8000/v1`。用户先跑 `start-vision.cmd`（后台起两个 llama-server，Q4 GGUF 共驻 GPU），再跑 `agent-controller.cmd`。主 agent 不强依赖视觉服务在线：服务未起时 `look`/UI-TARS 专家按既有 best-effort 逻辑降级，不崩。
+
+**caption worker 细节：** 主进程 `IconCaptioner` 不再 import transformers；它把 crop 写成临时 PNG，调用 `env-caption\Scripts\python scripts\caption_worker.py` 并把 bboxes 以 JSON 传入。worker 推理后写回 JSON 数组。主进程 `subprocess.run` 设 `check=False` 与超时，任何失败都返回空 captions，不阻断主任务。
 
 ## 5. 可迁移性（relocatable）的两个真问题
 
@@ -174,7 +224,7 @@ conda-pack 生成的环境含硬编码前缀路径，需目标机首次运行执
 
 - 不做 Docker / PyInstaller。
 - 不做跨平台（Linux/mac）打包——当前仅 Windows 验证。
-- caption（Florence-2 / transformers 4.49）不进主包，保持独立 venv。
+- **caption 与主 env 不合并**，但**随包附带独立 `env-caption/` + 子进程 worker**——它现在属于打包范围，只是不塞进主 conda env。
 - 不做自动更新 / 安装器 UI（自用少数机器，解压即用足够）。
 - 不把真实 `.env` / 密钥打进产物。
 
@@ -192,6 +242,7 @@ conda-pack 生成的环境含硬编码前缀路径，需目标机首次运行执
 
 1. **层 A 地基**（低风险、独立收益）：console 入口 + 依赖分组 + `requirements.txt` 保持；单测验证入口与分组安装。
 2. **config 重定位**：`AGENT_CONTROLLER_HOME` 支持 + 单测（默认行为不变）。
-3. **启动器与包布局**：`.cmd` 启动器 + `.env.example` 随包逻辑（可先在源码树内模拟目录验证）。
-4. **构建脚本**：`build_bundle.py` + `environment-*.yml`；先打通 CPU 档（快、无权重/视觉），再 GPU 全量档。
-5. **文档**：`README-bundle.txt` + 主 README 增"打包与分发"节。
+3. **caption 子进程隔离**：新增 `scripts/caption_worker.py`；改造 `IconCaptioner` 不再直接 import transformers，改为调用独立 `env-caption/` 子进程；单测验证 worker 输出 / 失败降级。
+4. **启动器与包布局**：`.cmd` 启动器 + `.env.example` 随包逻辑（含 `env-caption/` 目录与 worker 路径）；可先在源码树内模拟目录验证。
+5. **构建脚本**：`build_bundle.py` + `environment-*.yml`；先打通 CPU 档（快、无视觉服务），再 GPU 全量档。
+6. **文档**：`README-bundle.txt` + 主 README 增"打包与分发"节。
