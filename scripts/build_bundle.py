@@ -181,18 +181,31 @@ def warm_npx_cache(bundle_root: Path):
     npm = bundle_root / "node" / "npm.cmd"
     env = os.environ.copy()
     env["npm_config_cache"] = str(bundle_root / "npm-cache")
-    # Warm the npm content cache with the exact top-level package versions the
-    # manager will request. Runtime uses "npx --prefer-offline", which prefers
-    # the cache but may still contact the registry for metadata or transitive
-    # dependencies that are not cached. Fully offline use is best-effort; test
+    # Resolve and cache the full dependency closure the manager will need at
+    # runtime. "npm cache add" only stores the top-level tarball, so a later
+    # "npx --prefer-offline" would still hit the registry for transitive deps.
+    # Running "npm install --prefer-offline" in a throwaway temp prefix forces
+    # npm to resolve and download the entire tree into npm_config_cache without
+    # polluting the bundle (--no-save/--no-package-lock) or running install
+    # scripts (--ignore-scripts). Fully offline use is still best-effort; test
     # air-gapped deployments before relying on them.
     for pkg in NPX_MCP_PACKAGES:
-        result = subprocess.run(
-            [str(npm), "cache", "add", pkg],
-            env=env,
-            capture_output=True,
-            text=True,
-        )
+        with tempfile.TemporaryDirectory() as tmp:
+            result = subprocess.run(
+                [
+                    str(npm),
+                    "install",
+                    "--prefer-offline",
+                    "--no-save",
+                    "--no-package-lock",
+                    "--ignore-scripts",
+                    pkg,
+                ],
+                env=env,
+                cwd=tmp,
+                capture_output=True,
+                text=True,
+            )
         if result.returncode != 0:
             raise NpmCacheError(
                 f"Failed to warm npm cache for {pkg}: {result.stderr}"
@@ -243,7 +256,12 @@ def copy_vision_assets(bundle_root: Path) -> dict:
         if name in dest_seen:
             raise VisionAssetError(f"Duplicate vision asset basename would collide: {name}")
         dest_seen.add(name)
-        shutil.copy(src_path, dest / name)
+        try:
+            shutil.copy(src_path, dest / name)
+        except (OSError, shutil.Error) as exc:
+            raise VisionAssetError(
+                f"Failed to copy {env_name} ({src_path}): {exc}"
+            ) from exc
         result[env_name] = name
     return result
 

@@ -21,6 +21,7 @@ from scripts.build_bundle import (
     _fetch_shasums,
     _parse_shasums,
     _sha256_of,
+    build_bundle,
     copy_vision_assets,
     download_portable_node,
     main,
@@ -118,8 +119,8 @@ def test_main_catches_os_error(monkeypatch):
 def test_warm_npx_cache_warms_both_packages(tmp_path, monkeypatch):
     calls = []
 
-    def fake_run(cmd, env=None, **kwargs):
-        calls.append((cmd, env))
+    def fake_run(cmd, env=None, cwd=None, **kwargs):
+        calls.append((cmd, env, cwd))
         class _R:
             returncode = 0
             stderr = ""
@@ -130,12 +131,17 @@ def test_warm_npx_cache_warms_both_packages(tmp_path, monkeypatch):
     pkg_args = [c[0][-1] for c in calls]
     assert f"open-websearch@{OPEN_WEBSEARCH_VERSION}" in pkg_args
     assert f"firecrawl-mcp@{FIRECRAWL_MCP_VERSION}" in pkg_args
-    for _, env in calls:
+    for cmd, env, cwd in calls:
+        assert cmd[0].endswith("npm.cmd")
+        assert "install" in cmd
+        assert "--prefer-offline" in cmd
+        assert "--no-save" in cmd
+        assert "--ignore-scripts" in cmd
         assert env["npm_config_cache"] == str(tmp_path / "npm-cache")
 
 
 def test_warm_npx_cache_failure_is_fatal(tmp_path, monkeypatch):
-    def fake_run(cmd, **kwargs):
+    def fake_run(cmd, env=None, cwd=None, **kwargs):
         class _R:
             returncode = 1
             stderr = "network error"
@@ -290,3 +296,53 @@ def test_fetch_shasums_wraps_urlopen_error(monkeypatch):
     monkeypatch.setattr("scripts.build_bundle.urllib.request.urlopen", fake_urlopen)
     with pytest.raises(ShasumsFetchError, match="down"):
         _fetch_shasums("24.0.0")
+
+
+def test_build_bundle_propagates_vision_asset_error(tmp_path, monkeypatch):
+    from scripts.build_bundle import VisionAssetError
+
+    # Patch heavy steps to no-ops
+    monkeypatch.setattr("scripts.build_bundle.run", lambda *a, **k: None)
+    monkeypatch.setattr("scripts.build_bundle.shutil.unpack_archive", lambda *a, **k: None)
+    monkeypatch.setattr("scripts.build_bundle.download_portable_node", lambda *a, **k: None)
+    monkeypatch.setattr("scripts.build_bundle.warm_npx_cache", lambda *a, **k: None)
+    monkeypatch.setattr("scripts.build_bundle.download_weights", lambda *a, **k: None)
+    monkeypatch.setattr("scripts.build_bundle.render_launchers", lambda *a, **k: None)
+    monkeypatch.setattr("scripts.build_bundle.shutil.copytree", lambda *a, **k: None)
+    monkeypatch.setattr("scripts.build_bundle.shutil.copy", lambda *a, **k: None)
+    monkeypatch.setattr("scripts.build_bundle.shutil.rmtree", lambda *a, **k: None)
+    monkeypatch.setattr(
+        "scripts.build_bundle.copy_vision_assets",
+        lambda *a, **k: (_ for _ in ()).throw(VisionAssetError("missing asset")),
+    )
+
+    with pytest.raises(VisionAssetError, match="missing asset"):
+        build_bundle("gpu", tmp_path)
+
+
+def test_build_bundle_cpu_skips_vision_assets(tmp_path, monkeypatch):
+    calls = {}
+
+    def track(name, fn):
+        def wrapper(*a, **k):
+            calls[name] = True
+            return fn(*a, **k)
+        return wrapper
+
+    monkeypatch.setattr("scripts.build_bundle.run", lambda *a, **k: None)
+    monkeypatch.setattr("scripts.build_bundle.shutil.unpack_archive", lambda *a, **k: None)
+    monkeypatch.setattr("scripts.build_bundle.download_portable_node", lambda *a, **k: None)
+    monkeypatch.setattr("scripts.build_bundle.warm_npx_cache", lambda *a, **k: None)
+    monkeypatch.setattr("scripts.build_bundle.download_weights", lambda *a, **k: None)
+    monkeypatch.setattr(
+        "scripts.build_bundle.copy_vision_assets",
+        track("copy_vision_assets", lambda *a, **k: {}),
+    )
+    monkeypatch.setattr("scripts.build_bundle.render_launchers", lambda *a, **k: None)
+    monkeypatch.setattr("scripts.build_bundle.shutil.copytree", lambda *a, **k: None)
+    monkeypatch.setattr("scripts.build_bundle.shutil.copy", lambda *a, **k: None)
+    monkeypatch.setattr("scripts.build_bundle.shutil.rmtree", lambda *a, **k: None)
+
+    zip_path = build_bundle("cpu", tmp_path)
+    assert zip_path.exists()
+    assert "copy_vision_assets" not in calls
