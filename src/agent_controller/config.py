@@ -235,5 +235,14 @@ class Settings(BaseSettings):
     # Logging
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
 
+    # glog (Google Logging) verbosity for PaddlePaddle/PaddleOCR. Paddle emits a
+    # benign "WARNING: Logging before InitGoogleLogging() is written to STDERR"
+    # line (and a paired W-level gpu_resources.cc note) at import/init. This maps
+    # to GLOG_minloglevel (0=INFO, 1=WARNING, 2=ERROR, 3=FATAL); default 2 hides
+    # those W-level lines for a clean startup. Set to 0 to restore full paddle
+    # logging. Only applied via os.environ.setdefault, so an explicitly exported
+    # GLOG_minloglevel always wins.
+    glog_minloglevel: int = 2
+
 
 settings = Settings()

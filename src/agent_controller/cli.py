@@ -21,6 +21,12 @@ _CCACHE_DIR = os.path.join(os.path.dirname(__file__), "..", "..", "tools", "ccac
 if os.path.isdir(_CCACHE_DIR):
     os.environ["PATH"] = _CCACHE_DIR + os.pathsep + os.environ.get("PATH", "")
 
+# Quiet PaddlePaddle/PaddleOCR's glog "Logging before InitGoogleLogging()" line
+# (and the paired W-level gpu_resources.cc note) by setting GLOG_minloglevel
+# before paddle is imported (lazily, during perception warmup). setdefault so an
+# explicitly exported GLOG_minloglevel wins; set glog_minloglevel=0 to restore.
+os.environ.setdefault("GLOG_minloglevel", str(getattr(settings, "glog_minloglevel", 2)))
+
 import argparse
 import asyncio
 import sys
