@@ -178,18 +178,23 @@ def download_portable_node(bundle_root: Path):
 
 
 def warm_npx_cache(bundle_root: Path):
+    """Warm the npm cache with the full dependency closure of bundled MCP servers.
+
+    Uses ``npm install --prefer-offline`` in a temp prefix so transitive
+    dependencies are cached alongside the top-level packages. This gives the
+    best-effort offline behavior documented in README-bundle.txt; fully
+    air-gapped targets should still be smoke-tested before deployment because
+    npx may re-resolve metadata at runtime.
+    """
     npm = bundle_root / "node" / "npm.cmd"
     env = os.environ.copy()
     env["npm_config_cache"] = str(bundle_root / "npm-cache")
-    # Resolve and cache the full dependency closure the manager will need at
-    # runtime. "npm cache add" only stores the top-level tarball, so a later
-    # "npx --prefer-offline" would still hit the registry for transitive deps.
-    # Running "npm install --prefer-offline" in a throwaway temp prefix forces
-    # npm to resolve and download the entire tree into npm_config_cache without
-    # polluting the bundle (--no-save/--no-package-lock) or running install
-    # scripts (--ignore-scripts). Fully offline use is still best-effort; test
-    # air-gapped deployments before relying on them.
+    # Resolve and cache the full dependency closure. --prefer-offline avoids
+    # network work when the cache already has what it needs, but npx may still
+    # contact the registry at runtime for metadata or newly-published transitive
+    # versions. See README-bundle.txt for the offline-use caveat.
     for pkg in NPX_MCP_PACKAGES:
+        print(f"$ npm install --prefer-offline {pkg}", file=sys.stderr)
         with tempfile.TemporaryDirectory() as tmp:
             result = subprocess.run(
                 [

@@ -136,8 +136,11 @@ def test_warm_npx_cache_warms_both_packages(tmp_path, monkeypatch):
         assert "install" in cmd
         assert "--prefer-offline" in cmd
         assert "--no-save" in cmd
+        assert "--no-package-lock" in cmd
         assert "--ignore-scripts" in cmd
         assert env["npm_config_cache"] == str(tmp_path / "npm-cache")
+        assert cwd is not None
+        assert Path(cwd) != tmp_path
 
 
 def test_warm_npx_cache_failure_is_fatal(tmp_path, monkeypatch):
@@ -285,9 +288,18 @@ def test_run_translates_called_process_error(monkeypatch):
         run(["false"])
 
 
-def test_npx_cache_versions_match_manager_launch_specs(monkeypatch):
-    assert f"open-websearch@{OPEN_WEBSEARCH_VERSION}" in NPX_MCP_PACKAGES
-    assert f"firecrawl-mcp@{FIRECRAWL_MCP_VERSION}" in NPX_MCP_PACKAGES
+def test_npx_cache_versions_match_manager_launch_specs():
+    from agent_controller.mcp.manager import (
+        FIRECRAWL_MCP_VERSION,
+        OPEN_WEBSEARCH_VERSION,
+    )
+    from scripts.build_bundle import NPX_MCP_PACKAGES
+
+    expected = {
+        f"open-websearch@{OPEN_WEBSEARCH_VERSION}",
+        f"firecrawl-mcp@{FIRECRAWL_MCP_VERSION}",
+    }
+    assert set(NPX_MCP_PACKAGES) == expected
 
 
 def test_fetch_shasums_wraps_urlopen_error(monkeypatch):
@@ -301,6 +313,11 @@ def test_fetch_shasums_wraps_urlopen_error(monkeypatch):
 def test_build_bundle_propagates_vision_asset_error(tmp_path, monkeypatch):
     from scripts.build_bundle import VisionAssetError
 
+    rm_calls = []
+
+    def tracked_rmtree(path, **kwargs):
+        rm_calls.append(Path(path))
+
     # Patch heavy steps to no-ops
     monkeypatch.setattr("scripts.build_bundle.run", lambda *a, **k: None)
     monkeypatch.setattr("scripts.build_bundle.shutil.unpack_archive", lambda *a, **k: None)
@@ -308,9 +325,8 @@ def test_build_bundle_propagates_vision_asset_error(tmp_path, monkeypatch):
     monkeypatch.setattr("scripts.build_bundle.warm_npx_cache", lambda *a, **k: None)
     monkeypatch.setattr("scripts.build_bundle.download_weights", lambda *a, **k: None)
     monkeypatch.setattr("scripts.build_bundle.render_launchers", lambda *a, **k: None)
-    monkeypatch.setattr("scripts.build_bundle.shutil.copytree", lambda *a, **k: None)
     monkeypatch.setattr("scripts.build_bundle.shutil.copy", lambda *a, **k: None)
-    monkeypatch.setattr("scripts.build_bundle.shutil.rmtree", lambda *a, **k: None)
+    monkeypatch.setattr("scripts.build_bundle.shutil.rmtree", tracked_rmtree)
     monkeypatch.setattr(
         "scripts.build_bundle.copy_vision_assets",
         lambda *a, **k: (_ for _ in ()).throw(VisionAssetError("missing asset")),
@@ -318,16 +334,22 @@ def test_build_bundle_propagates_vision_asset_error(tmp_path, monkeypatch):
 
     with pytest.raises(VisionAssetError, match="missing asset"):
         build_bundle("gpu", tmp_path)
+    # The temp work dir should be removed in finally even when the build errors.
+    assert any("bundle-gpu-" in p.name for p in rm_calls)
 
 
 def test_build_bundle_cpu_skips_vision_assets(tmp_path, monkeypatch):
     calls = {}
+    rm_calls = []
 
     def track(name, fn):
         def wrapper(*a, **k):
             calls[name] = True
             return fn(*a, **k)
         return wrapper
+
+    def tracked_rmtree(path, **kwargs):
+        rm_calls.append(Path(path))
 
     monkeypatch.setattr("scripts.build_bundle.run", lambda *a, **k: None)
     monkeypatch.setattr("scripts.build_bundle.shutil.unpack_archive", lambda *a, **k: None)
@@ -339,10 +361,11 @@ def test_build_bundle_cpu_skips_vision_assets(tmp_path, monkeypatch):
         track("copy_vision_assets", lambda *a, **k: {}),
     )
     monkeypatch.setattr("scripts.build_bundle.render_launchers", lambda *a, **k: None)
-    monkeypatch.setattr("scripts.build_bundle.shutil.copytree", lambda *a, **k: None)
     monkeypatch.setattr("scripts.build_bundle.shutil.copy", lambda *a, **k: None)
-    monkeypatch.setattr("scripts.build_bundle.shutil.rmtree", lambda *a, **k: None)
+    monkeypatch.setattr("scripts.build_bundle.shutil.rmtree", tracked_rmtree)
 
     zip_path = build_bundle("cpu", tmp_path)
     assert zip_path.exists()
     assert "copy_vision_assets" not in calls
+    # The temp work dir should be removed in finally.
+    assert any("bundle-cpu-" in p.name for p in rm_calls)
