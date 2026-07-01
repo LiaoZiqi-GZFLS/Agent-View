@@ -331,7 +331,7 @@ def perceive_screen() -> str:
     return get_screen_representation().to_markup()
 
 
-def warmup_perception() -> bool:
+def warmup_perception(on_stage=None) -> bool:
     """Pre-build the configured detector + OCR engine outside the agent loop.
 
     The OCR/detector factories cache their engine per backend, but the heavy
@@ -341,14 +341,28 @@ def warmup_perception() -> bool:
     sees the screen. Calling this once at startup pays that cost up front; every
     later ``screenshot()`` then reuses the cached, warm engine (fast inference).
 
+    ``on_stage`` is an optional ``callable(label: str)`` invoked right before each
+    heavy phase ("加载视觉检测模型" / "加载 OCR 模型") so callers can surface
+    startup progress. Callback failures are swallowed — progress is cosmetic.
+
     Best-effort: returns True on success, False on any failure, and never
     raises — perception still works without warmup, just slower on first use.
     """
+    def _stage(label: str) -> None:
+        if on_stage is None:
+            return
+        try:
+            on_stage(label)
+        except Exception:  # noqa: BLE001 - progress reporting must never break warmup
+            pass
+
     try:
         from PIL import Image
 
         probe = Image.new("RGB", (32, 32), "white")
+        _stage("加载视觉检测模型")
         get_detector().detect(probe)
+        _stage("加载 OCR 模型")
         get_ocr_engine().recognize(probe)
         return True
     except Exception:  # noqa: BLE001 - warmup is an optimization, never required

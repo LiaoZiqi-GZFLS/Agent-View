@@ -34,6 +34,15 @@ from typing import Optional
 
 from smolagents import CodeAgent, LiteLLMModel
 
+# Silence litellm's per-call "Provider List: https://docs.litellm.ai/..." banner,
+# which otherwise prints on every agent step. Cosmetic only; best-effort.
+try:
+    import litellm
+
+    litellm.suppress_debug_info = True
+except Exception:  # noqa: BLE001 - litellm internals are not load-bearing here
+    pass
+
 from agent_controller.agent.tools import (
     AppTool,
     ClipboardTool,
@@ -109,6 +118,9 @@ INSTRUCTIONS = """你是一名桌面与代码操控助手。你可以通过截�
 - 遇到凭据、密码、密钥、隐私信息，不主动外发（如提交到网页、发往外部服务）、不写入日志或文件；确需使用时只在本机当前任务内使用。
 - 后果不确定或界面与预期不符时，优先 checkpoint 记录安全点并向用户说明、请求指示，而不是硬闯或反复重试。
 - 这些是行为准则而非硬性拦截：系统的 denylist / 沙箱 / 确认门控只覆盖部分情况，多数破坏性动作要靠你自己在此判断。
+
+对话与简单请求：
+- 如果用户只是问候、闲聊，或提出无需任何桌面/代码操作就能直接回答的问题，请用一步 final_answer("……") 回复；不要输出普通文字段落（CodeAgent 会把非代码文本判为无效并反复重试）。
 
 其他能力：
 - code(code): 执行 Python 代码片段
@@ -230,19 +242,74 @@ def create_agent() -> CodeAgent:
     return CodeAgent(tools=tools, model=model, instructions=INSTRUCTIONS)
 
 
+async def _startup(manager) -> CodeAgent:
+    """Start MCP, build the agent, and warm perception with a progress display.
+
+    The perception warmup pays PaddleOCR's cold start (30s+), so we render a live
+    progress bar with per-phase text and an elapsed-time counter. Phases:
+    启动 MCP 服务 → 构建智能体 → 加载视觉检测模型 → 加载 OCR 模型 → 就绪. The two
+    model phases are reported by ``warmup_perception``'s ``on_stage`` callback.
+
+    Degrades to plain prints when rich is unavailable or output is not a TTY; the
+    blocking work is identical either way. Best-effort — progress never changes
+    the outcome, only the presentation.
+    """
+    from agent_controller.perception import warmup_perception
+
+    try:
+        from rich.progress import (
+            BarColumn,
+            Progress,
+            SpinnerColumn,
+            TextColumn,
+            TimeElapsedColumn,
+        )
+    except Exception:  # noqa: BLE001 - rich is a smolagents dep; degrade if absent
+        print("· 启动 MCP 服务…")
+        await manager.start()
+        print("· 构建智能体…")
+        agent = create_agent()
+        print("· 加载感知模型（首次较慢，请稍候）…")
+        warmup_perception(on_stage=lambda label: print(f"    · {label}…"))
+        print("✓ 就绪")
+        return agent
+
+    with Progress(
+        SpinnerColumn(),
+        TextColumn("[bold blue]{task.description}"),
+        BarColumn(),
+        TextColumn("{task.completed}/{task.total}"),
+        TimeElapsedColumn(),
+        transient=True,
+    ) as progress:
+        task = progress.add_task("启动 MCP 服务…", total=4)
+        await manager.start()
+        progress.update(task, advance=1, description="构建智能体…")
+        agent = create_agent()
+        progress.update(task, advance=1, description="加载感知模型（首次较慢）…")
+        seen = {"n": 0}
+
+        def on_stage(label: str) -> None:
+            if seen["n"] > 0:  # advance once the previous model phase finished
+                progress.update(task, advance=1)
+            seen["n"] += 1
+            progress.update(task, description=f"{label}…")
+
+        warmup_perception(on_stage=on_stage)
+        progress.update(task, completed=4, description="就绪")
+    print("✓ 就绪")
+    return agent
+
+
 async def _run(task: str) -> None:
     """Async body: start MCP manager, run task, stop manager."""
     manager = get_mcp_manager()
-    await manager.start()
     try:
-        agent = create_agent()
-        # Pay the perception cold start (PaddleOCR model build, >30s) here,
-        # outside the agent's code-sandbox timeout. Without this the first
+        # _startup pays the perception cold start (PaddleOCR model build, >30s)
+        # here, outside the agent's code-sandbox timeout. Without this the first
         # screenshot() tool call rebuilds the models inline and gets killed by
-        # CODE_EXEC_TIMEOUT, leaving the agent blind. Best-effort: never raises.
-        from agent_controller.perception import warmup_perception
-
-        warmup_perception()
+        # CODE_EXEC_TIMEOUT, leaving the agent blind.
+        agent = await _startup(manager)
         result = run_task(agent, task)
         print(result)
     finally:
@@ -312,7 +379,6 @@ async def _run_chat(fresh: bool = False) -> None:
     at an empty prompt needs two presses to exit; Ctrl-D (EOF) exits.
     """
     import signal
-    from agent_controller.perception import warmup_perception
     from agent_controller.repl import ChatSession
     from agent_controller.repl_controls import format_step, apply_pause_action
 
@@ -336,12 +402,10 @@ async def _run_chat(fresh: bool = False) -> None:
         apply_pause_action(action)         # RESUME→return, ABORT→ChatAbort, QUIT→KeyboardInterrupt
 
     manager = get_mcp_manager()
-    await manager.start()
     old_handler = signal.getsignal(signal.SIGINT)
     signal.signal(signal.SIGINT, _sigint)
     try:
-        agent = create_agent()
-        warmup_perception()
+        agent = await _startup(manager)
         session = ChatSession(agent, on_step=on_step, fresh=fresh)
         print(_banner(fresh))
         interrupt_armed = False
