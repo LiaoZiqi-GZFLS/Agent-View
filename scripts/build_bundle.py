@@ -41,21 +41,43 @@ def _sha256_of(path: Path) -> str:
     return h.hexdigest()
 
 
+def _download_file(url: str, dest: Path, timeout: int = 300):
+    with urllib.request.urlopen(url, timeout=timeout) as resp:
+        with open(dest, "wb") as f:
+            while True:
+                chunk = resp.read(8192)
+                if not chunk:
+                    break
+                f.write(chunk)
+
+
+def _parse_shasums(text: str) -> dict:
+    sums = {}
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line:
+            continue
+        parts = line.split(None, 1)
+        if len(parts) != 2:
+            continue
+        filename = parts[1].lstrip("*").strip()
+        sums[filename] = parts[0]
+    return sums
+
+
 def _fetch_shasums(version: str) -> dict:
     url = f"https://nodejs.org/dist/v{version}/SHASUMS256.txt"
-    with urllib.request.urlopen(url, timeout=60) as resp:
-        text = resp.read().decode("utf-8")
-    sums = {}
-    for line in text.splitlines():
-        parts = line.strip().split()
-        if len(parts) == 2:
-            sums[parts[1]] = parts[0]
-    return sums
+    try:
+        with urllib.request.urlopen(url, timeout=60) as resp:
+            text = resp.read().decode("utf-8")
+    except Exception as exc:
+        raise SystemExit(f"Failed to fetch SHASUMS256.txt: {exc}") from exc
+    return _parse_shasums(text)
 
 
 def download_portable_node(bundle_root: Path):
     node_zip = bundle_root / "node.zip"
-    urllib.request.urlretrieve(NODE_URL, node_zip)
+    _download_file(NODE_URL, node_zip, timeout=300)
 
     expected_hash = _fetch_shasums(NODE_VERSION).get(f"node-v{NODE_VERSION}-win-x64.zip")
     if expected_hash:
@@ -65,7 +87,9 @@ def download_portable_node(bundle_root: Path):
                 f"Node zip SHA256 mismatch: expected {expected_hash}, got {actual_hash}"
             )
     else:
-        print("Warning: no SHA256 found in SHASUMS256.txt; skipping integrity check", file=sys.stderr)
+        raise SystemExit(
+            f"No SHA256 entry found in SHASUMS256.txt for node-v{NODE_VERSION}-win-x64.zip"
+        )
 
     shutil.unpack_archive(node_zip, bundle_root)
     extracted = bundle_root / f"node-v{NODE_VERSION}-win-x64"
@@ -228,6 +252,9 @@ def main(argv=None):
         help="Download Florence-2 caption weights (default: True)",
     )
     args = parser.parse_args(argv)
+
+    if args.skip_vision and args.profile != "gpu":
+        parser.error("--skip-vision is only meaningful for the gpu profile")
 
     for tool in ("conda", "conda-pack"):
         if shutil.which(tool) is None:

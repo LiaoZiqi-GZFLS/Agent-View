@@ -1,8 +1,15 @@
+import hashlib
 from pathlib import Path
 
 import pytest
 
-from scripts.build_bundle import render_template
+from scripts.build_bundle import (
+    _parse_shasums,
+    _sha256_of,
+    copy_vision_assets,
+    main,
+    render_template,
+)
 
 
 def test_render_template_replaces_placeholders(tmp_path):
@@ -14,8 +21,52 @@ def test_render_template_replaces_placeholders(tmp_path):
 
 
 def test_copy_vision_assets_requires_env_vars(monkeypatch, tmp_path):
-    from scripts.build_bundle import copy_vision_assets
-
     monkeypatch.delenv("VISION_GROUNDING_GGUF", raising=False)
     with pytest.raises(SystemExit):
         copy_vision_assets(tmp_path)
+
+
+def test_sha256_of_known_vector(tmp_path):
+    data = b"hello world"
+    f = tmp_path / "hello.txt"
+    f.write_bytes(data)
+    assert _sha256_of(f) == hashlib.sha256(data).hexdigest()
+
+
+def test_parse_shasums_basic():
+    text = "aabbcc  node-v24.0.0-win-x64.zip\n"
+    assert _parse_shasums(text) == {"node-v24.0.0-win-x64.zip": "aabbcc"}
+
+
+def test_parse_shasums_binary_marker():
+    text = "aabbcc  *node-v24.0.0-win-x64.zip\n"
+    assert _parse_shasums(text) == {"node-v24.0.0-win-x64.zip": "aabbcc"}
+
+
+def test_parse_shasums_ignores_blank_and_malformed():
+    text = "\n  \naabbcc  good.zip\nmalformed\n"
+    assert _parse_shasums(text) == {"good.zip": "aabbcc"}
+
+
+def test_cli_no_caption_flag(monkeypatch):
+    called = {}
+
+    def fake_build_bundle(profile, output_dir, skip_vision=False, caption=True):
+        called.update(
+            {"profile": profile, "caption": caption, "skip_vision": skip_vision}
+        )
+        return output_dir / "agent-controller-cpu-win64.zip"
+
+    monkeypatch.setattr("scripts.build_bundle.build_bundle", fake_build_bundle)
+    monkeypatch.setattr("scripts.build_bundle.shutil.which", lambda tool: "/usr/bin/" + tool)
+
+    main(["--profile", "cpu", "--output", "/tmp/out", "--no-caption"])
+    assert called["caption"] is False
+
+
+def test_cli_skip_vision_rejected_for_cpu(monkeypatch):
+    monkeypatch.setattr(
+        "scripts.build_bundle.shutil.which", lambda tool: "/usr/bin/" + tool
+    )
+    with pytest.raises(SystemExit):
+        main(["--profile", "cpu", "--skip-vision"])
