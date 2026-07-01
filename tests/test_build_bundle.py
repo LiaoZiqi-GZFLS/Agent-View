@@ -8,6 +8,7 @@ import pytest
 from scripts.build_bundle import (
     NODE_SHA256,
     NODE_VERSION,
+    ShasumsFetchError,
     _parse_shasums,
     _sha256_of,
     copy_vision_assets,
@@ -15,6 +16,10 @@ from scripts.build_bundle import (
     main,
     render_template,
     warm_npx_cache,
+)
+from agent_controller.mcp.manager import (
+    FIRECRAWL_MCP_VERSION,
+    OPEN_WEBSEARCH_VERSION,
 )
 
 
@@ -91,8 +96,8 @@ def test_warm_npx_cache_warms_both_packages(tmp_path, monkeypatch):
     monkeypatch.setattr("scripts.build_bundle.subprocess.run", fake_run)
     warm_npx_cache(tmp_path)
     pkg_args = [c[-1] for c in calls]
-    assert "open-websearch@1" in pkg_args
-    assert "firecrawl-mcp@1" in pkg_args
+    assert f"open-websearch@{OPEN_WEBSEARCH_VERSION}" in pkg_args
+    assert f"firecrawl-mcp@{FIRECRAWL_MCP_VERSION}" in pkg_args
 
 
 def test_warm_npx_cache_failure_is_fatal(tmp_path, monkeypatch):
@@ -146,7 +151,10 @@ def test_download_portable_node_missing_hash(tmp_path, monkeypatch, dummy_node_z
     zip_path, real_hash, fake_download = dummy_node_zip
     monkeypatch.setattr("scripts.build_bundle._download_file", fake_download)
     monkeypatch.setattr("scripts.build_bundle.NODE_SHA256", real_hash)
-    monkeypatch.setattr("scripts.build_bundle._fetch_shasums", lambda v: {})
+    monkeypatch.setattr(
+        "scripts.build_bundle._fetch_shasums",
+        lambda v: {"some-other-file.zip": "aabbcc"},
+    )
     download_portable_node(tmp_path)
     assert (tmp_path / "node").is_dir()
     assert (tmp_path / "node" / "README.txt").read_text() == "node"
@@ -184,7 +192,7 @@ def test_download_portable_node_shasums_fetch_failure(tmp_path, monkeypatch, dum
     monkeypatch.setattr("scripts.build_bundle.NODE_SHA256", real_hash)
     monkeypatch.setattr(
         "scripts.build_bundle._fetch_shasums",
-        lambda v: (_ for _ in ()).throw(SystemExit("network down")),
+        lambda v: (_ for _ in ()).throw(ShasumsFetchError("network down")),
     )
     download_portable_node(tmp_path)
     assert (tmp_path / "node" / "README.txt").read_text() == "node"

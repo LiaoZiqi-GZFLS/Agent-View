@@ -2,7 +2,7 @@
 import asyncio
 from unittest.mock import AsyncMock, Mock, patch
 
-from agent_controller.mcp.manager import McpManager
+from agent_controller.mcp.manager import McpManager, FIRECRAWL_MCP_VERSION
 
 
 def _disable_other_servers(st):
@@ -28,7 +28,7 @@ def test_firecrawl_started_with_key_and_env():
 
         client.connect.assert_awaited_once()
         cmd, env = client.connect.await_args.args
-        assert cmd[-2:] == ["-y", "firecrawl-mcp@1"]
+        assert cmd[-2:] == ["-y", f"firecrawl-mcp@{FIRECRAWL_MCP_VERSION}"]
         assert env["FIRECRAWL_API_KEY"] == "fc-secret"
         assert "FIRECRAWL_API_URL" not in env
 

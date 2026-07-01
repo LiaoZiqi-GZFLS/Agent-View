@@ -15,6 +15,11 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
+from agent_controller.mcp.manager import (
+    FIRECRAWL_MCP_VERSION,
+    OPEN_WEBSEARCH_VERSION,
+)
+
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 TEMPLATES_DIR = REPO_ROOT / "scripts" / "bundle_templates"
@@ -28,8 +33,12 @@ NODE_SHA256 = "3d0fff80c87bb9a8d7f49f2f27832aa34a1477d137af46f5b14df5498be81304"
 
 
 def run(cmd, **kwargs):
-    print("$ " + " ".join(str(c) for c in cmd))
+    print("$ " + " ".join(str(c) for c in cmd), file=sys.stderr)
     subprocess.run(cmd, check=True, **kwargs)
+
+
+class ShasumsFetchError(Exception):
+    """Raised when the nodejs.org SHASUMS256.txt cannot be fetched/parsed."""
 
 
 def ensure_dir(path: Path) -> Path:
@@ -77,59 +86,63 @@ def _fetch_shasums(version: str) -> dict:
         with urllib.request.urlopen(url, timeout=60) as resp:
             text = resp.read().decode("utf-8")
     except Exception as exc:
-        raise SystemExit(f"Failed to fetch SHASUMS256.txt: {exc}") from exc
+        raise ShasumsFetchError(f"Failed to fetch SHASUMS256.txt: {exc}") from exc
     return _parse_shasums(text)
 
 
 def download_portable_node(bundle_root: Path):
     node_zip = bundle_root / "node.zip"
-    _download_file(NODE_URL, node_zip, timeout=300)
-
-    actual_hash = _sha256_of(node_zip)
-    if actual_hash.lower() != NODE_SHA256.lower():
-        raise SystemExit(
-            f"Node zip SHA256 mismatch with pinned constant: expected {NODE_SHA256}, got {actual_hash}"
-        )
-
     try:
-        shasums = _fetch_shasums(NODE_VERSION)
-        fetched = True
-    except SystemExit as exc:
-        print(
-            f"Warning: could not fetch SHASUMS256.txt cross-check: {exc}; "
-            "proceeding with pinned constant only",
-            file=sys.stderr,
-        )
-        shasums = {}
-        fetched = False
+        _download_file(NODE_URL, node_zip, timeout=300)
 
-    expected_hash = shasums.get(f"node-v{NODE_VERSION}-win-x64.zip")
-    if expected_hash:
-        if actual_hash.lower() != expected_hash.lower():
+        actual_hash = _sha256_of(node_zip)
+        if actual_hash.lower() != NODE_SHA256.lower():
             raise SystemExit(
-                f"Node zip SHA256 mismatch with nodejs.org SHASUMS: expected {expected_hash}, got {actual_hash}"
+                f"Node zip SHA256 mismatch with pinned constant: expected {NODE_SHA256}, got {actual_hash}"
             )
-    elif fetched:
-        print(
-            "Warning: no SHA256 entry found in SHASUMS256.txt; "
-            "proceeding with pinned constant only",
-            file=sys.stderr,
-        )
 
-    shutil.unpack_archive(node_zip, bundle_root)
-    extracted = bundle_root / f"node-v{NODE_VERSION}-win-x64"
-    node_dir = bundle_root / "node"
-    shutil.rmtree(node_dir, ignore_errors=True)
-    extracted.rename(node_dir)
-    node_zip.unlink()
+        try:
+            shasums = _fetch_shasums(NODE_VERSION)
+        except ShasumsFetchError as exc:
+            print(
+                f"Warning: could not fetch SHASUMS256.txt cross-check: {exc}; "
+                "proceeding with pinned constant only",
+                file=sys.stderr,
+            )
+            shasums = {}
+
+        expected_hash = shasums.get(f"node-v{NODE_VERSION}-win-x64.zip")
+        if expected_hash:
+            if actual_hash.lower() != expected_hash.lower():
+                raise SystemExit(
+                    f"Node zip SHA256 mismatch with nodejs.org SHASUMS: expected {expected_hash}, got {actual_hash}"
+                )
+        elif shasums:
+            print(
+                "Warning: no SHA256 entry found in SHASUMS256.txt; "
+                "proceeding with pinned constant only",
+                file=sys.stderr,
+            )
+
+        extracted = bundle_root / f"node-v{NODE_VERSION}-win-x64"
+        shutil.rmtree(extracted, ignore_errors=True)
+        shutil.unpack_archive(node_zip, bundle_root)
+        node_dir = bundle_root / "node"
+        shutil.rmtree(node_dir, ignore_errors=True)
+        extracted.rename(node_dir)
+    finally:
+        node_zip.unlink(missing_ok=True)
 
 
 def warm_npx_cache(bundle_root: Path):
     npm = bundle_root / "node" / "npm.cmd"
     env = os.environ.copy()
     env["npm_config_cache"] = str(bundle_root / "npm-cache")
-    # Pin to major versions for reproducible bundles.
-    for pkg in ("open-websearch@1", "firecrawl-mcp@1"):
+    # Pin to exact versions for reproducible bundles (must match manager.py).
+    for pkg in (
+        f"open-websearch@{OPEN_WEBSEARCH_VERSION}",
+        f"firecrawl-mcp@{FIRECRAWL_MCP_VERSION}",
+    ):
         result = subprocess.run(
             [str(npm), "cache", "add", pkg],
             env=env,
@@ -173,6 +186,7 @@ def copy_vision_assets(bundle_root: Path) -> dict:
         "LLAMA_SERVER_BIN": llama_dir,
     }
     result = {}
+    seen_names = set()
     for env_name, dest in files.items():
         src = os.environ.get(env_name)
         if not src:
@@ -180,8 +194,12 @@ def copy_vision_assets(bundle_root: Path) -> dict:
         src_path = Path(src)
         if not src_path.exists():
             raise SystemExit(f"Vision asset not found: {src_path}")
-        shutil.copy(src_path, dest / src_path.name)
-        result[env_name] = src_path.name
+        name = src_path.name
+        if name in seen_names:
+            raise SystemExit(f"Duplicate vision asset basename would collide: {name}")
+        seen_names.add(name)
+        shutil.copy(src_path, dest / name)
+        result[env_name] = name
     return result
 
 
