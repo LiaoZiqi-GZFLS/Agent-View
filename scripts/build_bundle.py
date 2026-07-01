@@ -5,6 +5,7 @@ Usage:
     python scripts/build_bundle.py --profile gpu --output dist
 """
 import argparse
+import hashlib
 import os
 import shutil
 import subprocess
@@ -32,9 +33,40 @@ def ensure_dir(path: Path) -> Path:
     return path
 
 
+def _sha256_of(path: Path) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(8192), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _fetch_shasums(version: str) -> dict:
+    url = f"https://nodejs.org/dist/v{version}/SHASUMS256.txt"
+    with urllib.request.urlopen(url, timeout=60) as resp:
+        text = resp.read().decode("utf-8")
+    sums = {}
+    for line in text.splitlines():
+        parts = line.strip().split()
+        if len(parts) == 2:
+            sums[parts[1]] = parts[0]
+    return sums
+
+
 def download_portable_node(bundle_root: Path):
     node_zip = bundle_root / "node.zip"
     urllib.request.urlretrieve(NODE_URL, node_zip)
+
+    expected_hash = _fetch_shasums(NODE_VERSION).get(f"node-v{NODE_VERSION}-win-x64.zip")
+    if expected_hash:
+        actual_hash = _sha256_of(node_zip)
+        if actual_hash.lower() != expected_hash.lower():
+            raise SystemExit(
+                f"Node zip SHA256 mismatch: expected {expected_hash}, got {actual_hash}"
+            )
+    else:
+        print("Warning: no SHA256 found in SHASUMS256.txt; skipping integrity check", file=sys.stderr)
+
     shutil.unpack_archive(node_zip, bundle_root)
     extracted = bundle_root / f"node-v{NODE_VERSION}-win-x64"
     extracted.rename(bundle_root / "node")
@@ -45,12 +77,16 @@ def warm_npx_cache(bundle_root: Path):
     npm = bundle_root / "node" / "npm.cmd"
     env = os.environ.copy()
     env["npm_config_cache"] = str(bundle_root / "npm-cache")
-    for pkg in ["open-websearch@latest"]:
-        subprocess.run(
-            [str(npm), "cache", "add", pkg],
-            env=env,
-            check=False,
-        )
+    # Pin to a known-good major version for reproducible bundles.
+    pkg = "open-websearch@1"
+    result = subprocess.run(
+        [str(npm), "cache", "add", pkg],
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+    if result.returncode != 0:
+        print(f"Warning: failed to warm npm cache for {pkg}: {result.stderr}", file=sys.stderr)
 
 
 def download_weights(bundle_root: Path, caption: bool):
@@ -117,7 +153,7 @@ def render_launchers(bundle_root: Path, profile: str, vision_files: dict):
         )
 
 
-def build_bundle(profile: str, output_dir: Path, skip_vision: bool = False) -> Path:
+def build_bundle(profile: str, output_dir: Path, skip_vision: bool = False, caption: bool = True) -> Path:
     work = Path(tempfile.mkdtemp(prefix=f"bundle-{profile}-"))
     try:
         bundle_root = ensure_dir(work / f"agent-controller-{profile}-win64")
@@ -153,7 +189,7 @@ def build_bundle(profile: str, output_dir: Path, skip_vision: bool = False) -> P
         warm_npx_cache(bundle_root)
 
         # 6. Download OmniParser weights.
-        download_weights(bundle_root, caption=True)
+        download_weights(bundle_root, caption=caption)
 
         # 7. GPU-only: vision models.
         if profile == "gpu" and not skip_vision:
@@ -185,13 +221,19 @@ def main(argv=None):
     parser.add_argument("--profile", choices=["cpu", "gpu"], required=True)
     parser.add_argument("--output", type=Path, default=REPO_ROOT / "dist")
     parser.add_argument("--skip-vision", action="store_true", help="GPU only: omit vision models")
+    parser.add_argument(
+        "--caption",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="Download Florence-2 caption weights (default: True)",
+    )
     args = parser.parse_args(argv)
 
     for tool in ("conda", "conda-pack"):
         if shutil.which(tool) is None:
             raise SystemExit(f"Required tool not found in PATH: {tool}")
 
-    zip_path = build_bundle(args.profile, args.output, skip_vision=args.skip_vision)
+    zip_path = build_bundle(args.profile, args.output, skip_vision=args.skip_vision, caption=args.caption)
     print("Built", zip_path)
     return 0
 
