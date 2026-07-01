@@ -1,6 +1,7 @@
 import hashlib
 import shutil
 import subprocess
+import urllib.error
 import zipfile
 from pathlib import Path
 
@@ -124,8 +125,18 @@ def test_warm_npx_cache_failure_is_fatal(tmp_path, monkeypatch):
         return _R()
 
     monkeypatch.setattr("scripts.build_bundle.subprocess.run", fake_run)
-    with pytest.raises(NpmCacheError):
+    with pytest.raises(NpmCacheError, match="network error"):
         warm_npx_cache(tmp_path)
+
+
+def test_download_file_wraps_network_error(tmp_path, monkeypatch):
+    def fake_urlopen(url, timeout=None):
+        raise urllib.error.URLError("no network")
+    monkeypatch.setattr("scripts.build_bundle.urllib.request.urlopen", fake_urlopen)
+    from scripts.build_bundle import NodeDownloadError, _download_file
+    with pytest.raises(NodeDownloadError, match="no network"):
+        _download_file("https://example.com/node.zip", tmp_path / "node.zip")
+    assert not (tmp_path / "node.zip.part").exists()
 
 
 def _make_dummy_zip(path: Path):

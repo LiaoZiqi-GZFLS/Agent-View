@@ -37,11 +37,12 @@ class BuildStepError(Exception):
 
 
 def run(cmd, **kwargs):
-    print("$ " + " ".join(str(c) for c in cmd), file=sys.stderr)
+    cmd_str = " ".join(str(c) for c in cmd)
+    print("$ " + cmd_str, file=sys.stderr)
     try:
         subprocess.run(cmd, check=True, **kwargs)
     except subprocess.CalledProcessError as exc:
-        raise BuildStepError(f"Command failed: {' '.join(str(c) for c in cmd)}") from exc
+        raise BuildStepError(f"Command failed: {cmd_str}") from exc
 
 
 class ShasumsFetchError(Exception):
@@ -60,6 +61,10 @@ class VisionAssetError(Exception):
     """Raised when a required GPU vision asset is missing or invalid."""
 
 
+class NodeDownloadError(Exception):
+    """Raised when the Node zip cannot be downloaded."""
+
+
 def ensure_dir(path: Path) -> Path:
     path.mkdir(parents=True, exist_ok=True)
     return path
@@ -76,14 +81,17 @@ def _sha256_of(path: Path) -> str:
 def _download_file(url: str, dest: Path, timeout: int = 300):
     part = dest.with_suffix(dest.suffix + ".part")
     try:
-        with urllib.request.urlopen(url, timeout=timeout) as resp:
-            with open(part, "wb") as f:
-                while True:
-                    chunk = resp.read(8192)
-                    if not chunk:
-                        break
-                    f.write(chunk)
-        os.replace(part, dest)
+        try:
+            with urllib.request.urlopen(url, timeout=timeout) as resp:
+                with open(part, "wb") as f:
+                    while True:
+                        chunk = resp.read(8192)
+                        if not chunk:
+                            break
+                        f.write(chunk)
+            os.replace(part, dest)
+        except Exception as exc:
+            raise NodeDownloadError(f"Failed to download {url}: {exc}") from exc
     finally:
         part.unlink(missing_ok=True)
 
@@ -114,6 +122,7 @@ def _fetch_shasums(version: str) -> dict:
 
 def download_portable_node(bundle_root: Path):
     node_zip = bundle_root / "node.zip"
+    extracted = bundle_root / f"node-v{NODE_VERSION}-win-x64"
     try:
         _download_file(NODE_URL, node_zip, timeout=300)
 
@@ -146,7 +155,6 @@ def download_portable_node(bundle_root: Path):
                 file=sys.stderr,
             )
 
-        extracted = bundle_root / f"node-v{NODE_VERSION}-win-x64"
         shutil.rmtree(extracted, ignore_errors=True)
         shutil.unpack_archive(node_zip, bundle_root)
         node_dir = bundle_root / "node"
@@ -154,12 +162,19 @@ def download_portable_node(bundle_root: Path):
         extracted.rename(node_dir)
     finally:
         node_zip.unlink(missing_ok=True)
+        # If unpacking/rename failed, don't leave a stale extracted tree behind.
+        shutil.rmtree(extracted, ignore_errors=True)
 
 
 def warm_npx_cache(bundle_root: Path):
     npm = bundle_root / "node" / "npm.cmd"
     env = os.environ.copy()
     env["npm_config_cache"] = str(bundle_root / "npm-cache")
+    # We warm the npm content cache with the exact versions the manager will
+    # request. "--prefer-offline" at runtime uses the cache when present but
+    # falls back to the network on a miss, which is the safest default for both
+    # bundled and development installs. For fully air-gapped targets, ensure the
+    # build machine and target use the same npm cache contents.
     # Pin to exact versions for reproducible bundles (must match manager.py).
     for pkg in (
         f"open-websearch@{OPEN_WEBSEARCH_VERSION}",
@@ -208,7 +223,7 @@ def copy_vision_assets(bundle_root: Path) -> dict:
         "LLAMA_SERVER_BIN": llama_dir,
     }
     result = {}
-    seen_names: dict = {}
+    seen_names: dict[Path, set[str]] = {}
     for env_name, dest in files.items():
         src = os.environ.get(env_name)
         if not src:
@@ -335,7 +350,7 @@ def main(argv=None):
 
     try:
         zip_path = build_bundle(args.profile, args.output, skip_vision=args.skip_vision, caption=args.caption)
-    except (NodeIntegrityError, NpmCacheError, VisionAssetError, BuildStepError) as exc:
+    except (NodeIntegrityError, NpmCacheError, VisionAssetError, BuildStepError, NodeDownloadError) as exc:
         raise SystemExit(f"Bundle build failed: {exc}") from exc
     print(f"Built {zip_path}")
     return 0
