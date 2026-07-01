@@ -11,25 +11,69 @@ dependencies = [
     "smolagents>=1.0.0",
     "litellm>=1.0.0",
     "Pillow>=10.0.0",
+    "numpy>=1.24.0",
+    "opencv-python>=4.8.0",
     "mss>=9.0.0",
-    "paddleocr>=2.7.0",
-    "easyocr>=1.7.0",
     "pyautogui>=0.9.54",
+    "pyperclip>=1.8.0",
     "pygetwindow>=0.0.9",
+    "pywin32>=306; sys_platform == 'win32'",
     "psutil",
     "pydantic-settings>=2.0.0,<3.0.0",
     "loguru>=0.7.0",
+]
+
+[project.optional-dependencies]
+ocr-cpu = ["easyocr>=1.7.0"]
+ocr-gpu = [
+    "paddlepaddle-gpu>=2.6.0",
+    "nvidia-cudnn-cu12==9.9.*",
+    "nvidia-cuda-nvrtc-cu12",
+    "paddleocr>=2.7.0",
+]
+detect = [
+    "ultralytics>=8.0.0",
+    "torch>=2.0.0",
+    "torchvision>=0.15.0",
+]
+mcp = [
+    "mcp>=1.0.0",
+    "playwright>=1.40.0",
+    "uiautomation>=2.0.20",
+]
+web = ["ddgs"]
+all-cpu = [
+    "easyocr>=1.7.0",
+    "mcp>=1.0.0",
+    "playwright>=1.40.0",
+    "uiautomation>=2.0.20",
+    "ddgs",
+]
+all-gpu = [
+    "paddlepaddle-gpu>=2.6.0",
+    "nvidia-cudnn-cu12==9.9.*",
+    "nvidia-cuda-nvrtc-cu12",
+    "paddleocr>=2.7.0",
+    "ultralytics>=8.0.0",
+    "torch>=2.0.0",
+    "torchvision>=0.15.0",
+    "mcp>=1.0.0",
+    "playwright>=1.40.0",
+    "uiautomation>=2.0.20",
+    "ddgs",
+]
+dev = [
+    "pytest>=7.0.0",
+    "segno>=1.5.0",
+    "easyocr>=1.7.0",
     "mcp>=1.0.0",
     "playwright>=1.40.0",
     "uiautomation>=2.0.20",
     "ddgs",
 ]
 
-[project.optional-dependencies]
-dev = [
-    "pytest>=7.0.0",
-    "segno>=1.5.0",
-]
+[project.scripts]
+agent-controller = "agent_controller.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

@@ -1,6 +1,19 @@
+import subprocess
+import sys
 from unittest.mock import AsyncMock, MagicMock, patch
 
 from agent_controller.cli import configure_stdio_utf8, create_agent
+
+
+def test_agent_controller_help_console_entry():
+    """After editable install, the console entry point must be reachable."""
+    proc = subprocess.run(
+        [sys.executable, "-m", "agent_controller.cli", "--help"],
+        capture_output=True,
+        text=True,
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert "Agent Controller CLI" in proc.stdout
 
 
 def test_create_agent_has_desktop_tools():

@@ -3,15 +3,12 @@ litellm>=1.0.0
 Pillow>=10.0.0
 numpy>=1.24.0
 opencv-python>=4.8.0
-ultralytics>=8.0.0
-huggingface_hub>=0.20.0
 mss>=9.0.0
-easyocr>=1.7.0
-paddleocr>=2.7.0
 pyautogui>=0.9.54
 pyperclip>=1.8.0
 pygetwindow>=0.0.9
 pywin32>=306; sys_platform == "win32"
+psutil
 pydantic-settings>=2.0.0,<3.0.0
 loguru>=0.7.0
 pytest>=8.0.0
