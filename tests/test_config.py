@@ -158,3 +158,35 @@ def test_preprocess_settings_defaults():
     assert s.perception_preprocess_enabled is True
     assert s.perception_max_height == 1080
     assert s.perception_ocr_binarize is False
+
+
+def test_settings_uses_agent_controller_home(monkeypatch, tmp_path):
+    import importlib
+
+    import agent_controller.config as config_module
+
+    home = tmp_path / "bundle"
+    home.mkdir()
+    env_file = home / ".env"
+    env_file.write_text("DETECTOR_BACKEND=omniparser\n", encoding="utf-8")
+    monkeypatch.setenv("AGENT_CONTROLLER_HOME", str(home))
+    # Reload so the module-level _BUNDLE_ENV_FILE / model_config pick up the env var.
+    config_module = importlib.reload(config_module)
+
+    s = config_module.Settings()
+    assert s.detector_backend == "omniparser"
+
+
+def test_settings_falls_back_to_cwd_dotenv(monkeypatch, tmp_path):
+    import importlib
+
+    import agent_controller.config as config_module
+
+    monkeypatch.delenv("AGENT_CONTROLLER_HOME", raising=False)
+    monkeypatch.chdir(tmp_path)
+    env_file = tmp_path / ".env"
+    env_file.write_text("LOG_LEVEL=ERROR\n", encoding="utf-8")
+    config_module = importlib.reload(config_module)
+
+    s = config_module.Settings()
+    assert s.log_level == "ERROR"

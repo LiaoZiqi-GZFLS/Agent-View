@@ -1,11 +1,20 @@
+import os
 from typing import Literal, Optional
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
+_DEFAULT_ENV_FILE = ".env"
+_BUNDLE_ENV_FILE = (
+    os.path.join(os.environ["AGENT_CONTROLLER_HOME"], ".env")
+    if os.environ.get("AGENT_CONTROLLER_HOME")
+    else _DEFAULT_ENV_FILE
+)
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
-        env_file=".env",
+        env_file=_BUNDLE_ENV_FILE,
         env_file_encoding="utf-8",
         extra="ignore",
     )
