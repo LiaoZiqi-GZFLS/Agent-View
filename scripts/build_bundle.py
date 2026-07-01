@@ -101,16 +101,16 @@ def warm_npx_cache(bundle_root: Path):
     npm = bundle_root / "node" / "npm.cmd"
     env = os.environ.copy()
     env["npm_config_cache"] = str(bundle_root / "npm-cache")
-    # Pin to a known-good major version for reproducible bundles.
-    pkg = "open-websearch@1"
-    result = subprocess.run(
-        [str(npm), "cache", "add", pkg],
-        env=env,
-        capture_output=True,
-        text=True,
-    )
-    if result.returncode != 0:
-        print(f"Warning: failed to warm npm cache for {pkg}: {result.stderr}", file=sys.stderr)
+    # Pin to major versions for reproducible bundles.
+    for pkg in ("open-websearch@1", "firecrawl-mcp@1"):
+        result = subprocess.run(
+            [str(npm), "cache", "add", pkg],
+            env=env,
+            capture_output=True,
+            text=True,
+        )
+        if result.returncode != 0:
+            print(f"Warning: failed to warm npm cache for {pkg}: {result.stderr}", file=sys.stderr)
 
 
 def download_weights(bundle_root: Path, caption: bool):

@@ -9,6 +9,7 @@ from scripts.build_bundle import (
     copy_vision_assets,
     main,
     render_template,
+    warm_npx_cache,
 )
 
 
@@ -70,3 +71,20 @@ def test_cli_skip_vision_rejected_for_cpu(monkeypatch):
     )
     with pytest.raises(SystemExit):
         main(["--profile", "cpu", "--skip-vision"])
+
+
+def test_warm_npx_cache_warms_both_packages(tmp_path, monkeypatch):
+    calls = []
+
+    def fake_run(cmd, **kwargs):
+        calls.append(cmd)
+        class _R:
+            returncode = 0
+            stderr = ""
+        return _R()
+
+    monkeypatch.setattr("scripts.build_bundle.subprocess.run", fake_run)
+    warm_npx_cache(tmp_path)
+    pkg_args = [c[-1] for c in calls]
+    assert "open-websearch@1" in pkg_args
+    assert "firecrawl-mcp@1" in pkg_args
