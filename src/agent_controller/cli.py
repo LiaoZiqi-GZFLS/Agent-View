@@ -413,6 +413,17 @@ async def _run_chat(fresh: bool = False) -> None:
     signal.signal(signal.SIGINT, _sigint)
     try:
         agent = await _startup(manager)
+        # Chat mode prints its own concise "Step N · <action>" lines (via on_step),
+        # so silence smolagents' verbose per-step chrome (the "New run" panel, the
+        # "Step N" rules, the "Executing parsed code" boxes, and the token-count
+        # footers) to stop the duplicated screen churn. LogLevel.ERROR keeps genuine
+        # error messages visible. Best-effort: never let a logging tweak break chat.
+        try:
+            from smolagents import LogLevel
+
+            agent.logger.level = LogLevel.ERROR
+        except Exception:  # noqa: BLE001 - console verbosity is cosmetic
+            pass
         session = ChatSession(agent, on_step=on_step, fresh=fresh)
         print(_banner(fresh))
         interrupt_armed = False
