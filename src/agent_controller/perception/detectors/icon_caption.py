@@ -1,54 +1,63 @@
+import json
 import logging
 import os
-from typing import List, Optional, Tuple
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+from typing import Dict, List, Optional, Tuple
 
 from PIL import Image
 
 logger = logging.getLogger(__name__)
 
-_CAPTION_PROMPT = "<CAPTION>"
+# Default per-caption bbox timeout. A single icon crop is small; 120s is generous
+# even on CPU.
+_CAPTION_TIMEOUT = int(os.environ.get("CAPTION_WORKER_TIMEOUT", "120"))
+
+
+def _find_worker_script() -> Optional[str]:
+    if os.environ.get("CAPTION_WORKER_SCRIPT"):
+        return os.environ["CAPTION_WORKER_SCRIPT"]
+    if os.environ.get("AGENT_CONTROLLER_HOME"):
+        return os.path.join(os.environ["AGENT_CONTROLLER_HOME"], "scripts", "caption_worker.py")
+    try:
+        import agent_controller
+
+        repo_root = Path(agent_controller.__file__).resolve().parents[2]
+        candidate = repo_root / "scripts" / "caption_worker.py"
+        if candidate.exists():
+            return str(candidate)
+    except Exception:  # noqa: BLE001
+        pass
+    return None
+
+
+def _find_worker_python() -> Optional[str]:
+    if os.environ.get("CAPTION_WORKER_PYTHON"):
+        return os.environ["CAPTION_WORKER_PYTHON"]
+    if os.environ.get("AGENT_CONTROLLER_HOME"):
+        candidate = Path(os.environ["AGENT_CONTROLLER_HOME"]) / "env-caption" / "Scripts" / "python.exe"
+        if candidate.exists():
+            return str(candidate)
+    # Development fallback: a local env-caption/ next to the working directory.
+    candidate = Path("env-caption") / "Scripts" / "python.exe"
+    if candidate.exists():
+        return str(candidate)
+    return None
 
 
 class IconCaptioner:
-    """Florence-2 (OmniParser icon_caption) wrapper with lazy loading.
+    """Florence-2 (OmniParser icon_caption) wrapper using a subprocess worker.
 
-    Loads ``weights/icon_caption_florence`` on first ``caption`` call.
-    Florence-2 is a trust_remote_code model; we force ``attn_implementation=
-    "sdpa"`` to avoid a hard flash_attn dependency on Python 3.13.
+    The worker runs in an isolated ``env-caption/`` venv with
+    ``transformers==4.49.0``, so the main environment can keep a modern
+    transformers version. Any worker failure degrades to empty captions.
     """
 
     def __init__(self, weights_path: str, device: str = "cpu"):
         self.weights_path = weights_path
         self.device = device
-        self._model: Optional[object] = None
-        self._processor: Optional[object] = None
-
-    def _load(self) -> None:
-        if not os.path.exists(self.weights_path):
-            raise RuntimeError(
-                f"icon_caption weights not found at {self.weights_path}. "
-                "Run scripts/download_omniparser_weights.py first."
-            )
-        try:
-            import torch
-            from transformers import AutoModelForCausalLM, AutoProcessor
-        except ImportError as exc:
-            raise RuntimeError(
-                "transformers and torch are required for OmniParser captioning. "
-                "Install them, or disable captioning via "
-                "OMNIPARSER_ENABLE_CAPTION=false."
-            ) from exc
-
-        dtype = torch.float16 if self.device == "cuda" else torch.float32
-        self._model = AutoModelForCausalLM.from_pretrained(
-            self.weights_path,
-            trust_remote_code=True,
-            attn_implementation="sdpa",
-            torch_dtype=dtype,
-        ).to(self.device)
-        self._processor = AutoProcessor.from_pretrained(
-            self.weights_path, trust_remote_code=True
-        )
 
     def caption(
         self, image: Image.Image, bboxes: List[Tuple[int, int, int, int]]
@@ -56,34 +65,77 @@ class IconCaptioner:
         """Return a functional caption for each (left, top, width, height) bbox."""
         if not bboxes:
             return []
-        if self._model is None:
-            self._load()
 
-        captions: List[str] = []
-        for (left, top, w, h) in bboxes:
-            crop = image.crop((left, top, left + w, top + h))
-            captions.append(self._caption_one(crop))
-        return captions
-
-    def _caption_one(self, crop: Image.Image) -> str:
-        import torch
-
-        inputs = self._processor(
-            text=_CAPTION_PROMPT, images=crop, return_tensors="pt"
-        ).to(self.device)
-        # pixel_values must match the model's weight dtype (float16 on CUDA),
-        # while input_ids stay integer. Casting only the float tensor avoids the
-        # "Input type (float) and bias type (Half)" mismatch under fp16.
-        pixel_values = inputs["pixel_values"].to(self._model.dtype)
-        with torch.no_grad():
-            generated_ids = self._model.generate(
-                input_ids=inputs["input_ids"],
-                pixel_values=pixel_values,
-                max_new_tokens=64,
-                num_beams=1,
-                do_sample=False,
+        python_exe = _find_worker_python()
+        worker_script = _find_worker_script()
+        if python_exe is None or worker_script is None:
+            logger.warning(
+                "Caption worker unavailable (python=%s, script=%s); skipping captioning.",
+                python_exe,
+                worker_script,
             )
-        text = self._processor.batch_decode(
-            generated_ids, skip_special_tokens=True
-        )[0]
-        return text.strip()
+            return []
+
+        if not os.path.isdir(self.weights_path):
+            logger.warning(
+                "Caption weights not found at %s; skipping captioning. "
+                "Run scripts/download_omniparser_weights.py --caption.",
+                self.weights_path,
+            )
+            return []
+
+        with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as tmp:
+            image.save(tmp.name, format="PNG")
+            image_path = tmp.name
+
+        try:
+            proc = subprocess.run(
+                [
+                    python_exe,
+                    worker_script,
+                    "--image",
+                    image_path,
+                    "--bboxes-json",
+                    json.dumps(bboxes),
+                    "--weights",
+                    self.weights_path,
+                    "--device",
+                    self.device,
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=_CAPTION_TIMEOUT,
+            )
+            if proc.returncode != 0:
+                logger.warning(
+                    "Caption worker exited %d: %s", proc.returncode, proc.stderr
+                )
+                return []
+
+            try:
+                result = json.loads(proc.stdout)
+            except json.JSONDecodeError as exc:
+                logger.warning("Caption worker returned invalid JSON: %s", exc)
+                return []
+
+            if isinstance(result, dict) and "error" in result:
+                logger.warning("Caption worker reported error: %s", result["error"])
+                return []
+
+            if isinstance(result, list):
+                return [str(c) for c in result]
+
+            logger.warning("Unexpected caption worker output type: %s", type(result))
+            return []
+        except subprocess.TimeoutExpired:
+            logger.warning("Caption worker timed out after %ss", _CAPTION_TIMEOUT)
+            return []
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Caption worker invocation failed: %s", exc)
+            return []
+        finally:
+            try:
+                os.unlink(image_path)
+            except OSError:
+                pass
