@@ -1,5 +1,6 @@
 import hashlib
 import shutil
+import subprocess
 import zipfile
 from pathlib import Path
 
@@ -8,6 +9,7 @@ import pytest
 from scripts.build_bundle import (
     NODE_SHA256,
     NODE_VERSION,
+    BuildStepError,
     NodeIntegrityError,
     NpmCacheError,
     ShasumsFetchError,
@@ -18,6 +20,7 @@ from scripts.build_bundle import (
     download_portable_node,
     main,
     render_template,
+    run,
     warm_npx_cache,
 )
 from agent_controller.mcp.manager import (
@@ -232,7 +235,18 @@ def test_copy_vision_assets_rejects_duplicate_basenames(tmp_path, monkeypatch):
     b.parent.mkdir()
     a.write_text("a")
     b.write_text("b")
+    for key in ("VISION_GROUNDING_MMPROJ", "VISION_LOOK_MMPROJ", "LLAMA_SERVER_BIN"):
+        monkeypatch.delenv(key, raising=False)
     monkeypatch.setenv("VISION_GROUNDING_GGUF", str(a))
     monkeypatch.setenv("VISION_LOOK_GGUF", str(b))
     with pytest.raises(VisionAssetError):
         copy_vision_assets(tmp_path)
+
+
+def test_run_translates_called_process_error(monkeypatch):
+    def fake_run(cmd, **kwargs):
+        raise subprocess.CalledProcessError(1, cmd)
+
+    monkeypatch.setattr("scripts.build_bundle.subprocess.run", fake_run)
+    with pytest.raises(BuildStepError):
+        run(["false"])

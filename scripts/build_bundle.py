@@ -32,9 +32,16 @@ NODE_URL = f"https://nodejs.org/dist/v{NODE_VERSION}/node-v{NODE_VERSION}-win-x6
 NODE_SHA256 = "3d0fff80c87bb9a8d7f49f2f27832aa34a1477d137af46f5b14df5498be81304"
 
 
+class BuildStepError(Exception):
+    """Raised when a build subprocess step (conda, pip, weights download) fails."""
+
+
 def run(cmd, **kwargs):
     print("$ " + " ".join(str(c) for c in cmd), file=sys.stderr)
-    subprocess.run(cmd, check=True, **kwargs)
+    try:
+        subprocess.run(cmd, check=True, **kwargs)
+    except subprocess.CalledProcessError as exc:
+        raise BuildStepError(f"Command failed: {' '.join(str(c) for c in cmd)}") from exc
 
 
 class ShasumsFetchError(Exception):
@@ -328,7 +335,7 @@ def main(argv=None):
 
     try:
         zip_path = build_bundle(args.profile, args.output, skip_vision=args.skip_vision, caption=args.caption)
-    except (NodeIntegrityError, NpmCacheError, VisionAssetError) as exc:
+    except (NodeIntegrityError, NpmCacheError, VisionAssetError, BuildStepError) as exc:
         raise SystemExit(f"Bundle build failed: {exc}") from exc
     print(f"Built {zip_path}")
     return 0
