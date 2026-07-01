@@ -9,7 +9,6 @@ import hashlib
 import os
 import shutil
 import subprocess
-import sys
 import tempfile
 import urllib.request
 import zipfile
@@ -42,13 +41,15 @@ def _sha256_of(path: Path) -> str:
 
 
 def _download_file(url: str, dest: Path, timeout: int = 300):
+    part = dest.with_suffix(dest.suffix + ".part")
     with urllib.request.urlopen(url, timeout=timeout) as resp:
-        with open(dest, "wb") as f:
+        with open(part, "wb") as f:
             while True:
                 chunk = resp.read(8192)
                 if not chunk:
                     break
                 f.write(chunk)
+    os.replace(part, dest)
 
 
 def _parse_shasums(text: str) -> dict:
@@ -93,7 +94,9 @@ def download_portable_node(bundle_root: Path):
 
     shutil.unpack_archive(node_zip, bundle_root)
     extracted = bundle_root / f"node-v{NODE_VERSION}-win-x64"
-    extracted.rename(bundle_root / "node")
+    node_dir = bundle_root / "node"
+    shutil.rmtree(node_dir, ignore_errors=True)
+    extracted.rename(node_dir)
     node_zip.unlink()
 
 
@@ -110,7 +113,9 @@ def warm_npx_cache(bundle_root: Path):
             text=True,
         )
         if result.returncode != 0:
-            print(f"Warning: failed to warm npm cache for {pkg}: {result.stderr}", file=sys.stderr)
+            raise SystemExit(
+                f"Failed to warm npm cache for {pkg}: {result.stderr}"
+            )
 
 
 def download_weights(bundle_root: Path, caption: bool):
