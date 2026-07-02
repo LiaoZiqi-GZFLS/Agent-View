@@ -11,6 +11,7 @@ from typing import Literal, Tuple, Optional
 Scope = Literal["screen", "window"]
 
 from agent_controller.action.retry import with_retry
+from agent_controller.action.window import hidden_own_window as _hidden_agent_window
 from agent_controller.config import settings
 from agent_controller.perception.detector import (
     BaseDetector,
@@ -237,7 +238,9 @@ def _ocr_regions(ocr, image, window, inv=1.0):
     return offset
 
 
-def _build_screen_representation(scope: Scope = "screen") -> ScreenRepresentation:
+def _build_screen_representation(
+    scope: Scope = "screen", hide_self: bool = False
+) -> ScreenRepresentation:
     """Build the synchronous Layer 1 ScreenRepresentation.
 
     Pipeline: screenshot (with retry) -> element detection (configured backend)
@@ -249,13 +252,26 @@ def _build_screen_representation(scope: Scope = "screen") -> ScreenRepresentatio
     offsets bboxes back to full-screen physical coordinates, and filters out
     elements outside the window. Falls back to full screen when the foreground
     window is missing or degenerate.
-    """
-    image = _capture_screen()
 
-    try:
-        window = get_active_window()
-    except Exception:  # noqa: BLE001 - window info is best-effort context
-        window = None
+    When ``hide_self`` is True, the agent's own terminal window is hidden for the
+    duration of the capture (and active-window fetch) so the screenshot does not
+    include the agent UI; the window is restored afterwards. Best-effort via
+    ``hidden_own_window()``.
+    """
+    if hide_self:
+        with _hidden_agent_window():
+            try:
+                window = get_active_window()
+            except Exception:  # noqa: BLE001 - window info is best-effort context
+                window = None
+            image = _capture_screen()
+    else:
+        image = _capture_screen()
+
+        try:
+            window = get_active_window()
+        except Exception:  # noqa: BLE001 - window info is best-effort context
+            window = None
 
     crop_box = None
     offset = (0, 0)
@@ -354,13 +370,15 @@ def _build_screen_representation(scope: Scope = "screen") -> ScreenRepresentatio
     return rep
 
 
-def get_screen_representation(scope: Scope = "screen") -> ScreenRepresentation:
+def get_screen_representation(
+    scope: Scope = "screen", hide_self: bool = False
+) -> ScreenRepresentation:
     """Capture the screen and build a deduplicated ScreenRepresentation."""
-    return _build_screen_representation(scope=scope)
+    return _build_screen_representation(scope=scope, hide_self=hide_self)
 
 
 def get_screen_representation_async(
-    scope: Scope = "screen",
+    scope: Scope = "screen", hide_self: bool = False
 ) -> Tuple[ScreenRepresentation, concurrent.futures.Future]:
     """Return the Layer 1 representation now, plus a Layer 2 enhancement future.
 
@@ -375,7 +393,7 @@ def get_screen_representation_async(
     Layer 2 work is best-effort: any failure inside ``enhance_representation``
     degrades to the original markup.
     """
-    rep = _build_screen_representation(scope=scope)
+    rep = _build_screen_representation(scope=scope, hide_self=hide_self)
 
     if not settings.perception_async_enhance_enabled:
         future: concurrent.futures.Future = concurrent.futures.Future()
@@ -391,7 +409,11 @@ def get_screen_representation_async(
     # children and mis-placing clicks. OpenCV contour detection on a full-res
     # frame is cheap and runs off the hot path, so we skip the cap entirely.
     try:
-        image = _capture_screen()
+        if hide_self:
+            with _hidden_agent_window():
+                image = _capture_screen()
+        else:
+            image = _capture_screen()
         crop_box = getattr(rep, "_scope_crop_box", None)
         if crop_box is not None and image is not None:
             image = image.crop(crop_box)
@@ -445,9 +467,9 @@ def _enhance_to_representation(
         return rep
 
 
-def perceive_screen(scope: Scope = "screen") -> str:
+def perceive_screen(scope: Scope = "screen", hide_self: bool = False) -> str:
     """Return the current screen as LLM-readable text markup."""
-    return get_screen_representation(scope=scope).to_markup()
+    return get_screen_representation(scope=scope, hide_self=hide_self).to_markup()
 
 
 def warmup_perception(on_stage=None) -> bool:

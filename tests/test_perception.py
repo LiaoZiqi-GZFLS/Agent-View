@@ -724,3 +724,75 @@ def test_window_scope_ocr_offsets(monkeypatch):
     assert len(rep.marked) == 1
     assert rep.marked[0].element.bbox == (105, 105, 10, 10)
     assert rep.marked[0].element.type == "text"
+
+
+# --- hide_self: hide agent's own window during capture --------------------
+
+
+import contextlib
+
+
+def test_hide_self_wraps_capture_in_hidden_context(monkeypatch):
+    """hide_self=True enters the hidden-window context around capture; the flag
+    is True while _capture_screen runs and False afterwards. hide_self=False
+    never enters the context."""
+    import agent_controller.perception as perception
+
+    state = {"hidden": False}
+
+    @contextlib.contextmanager
+    def fake_hidden():
+        state["hidden"] = True
+        try:
+            yield
+        finally:
+            state["hidden"] = False
+
+    captures = {"flag_during": None}
+
+    fake_screen = Image.new("RGB", (100, 100), color="white")
+
+    def fake_capture():
+        captures["flag_during"] = state["hidden"]
+        return fake_screen
+
+    monkeypatch.setattr(perception, "_hidden_agent_window", fake_hidden)
+    monkeypatch.setattr(perception, "_capture_screen", fake_capture)
+    monkeypatch.setattr(perception, "get_active_window", lambda: None)
+    monkeypatch.setattr(perception, "get_detector", lambda: type("D", (), {"detect": lambda self, image: []})())
+    monkeypatch.setattr(perception, "get_ocr_engine", lambda: type("E", (), {"recognize": lambda self, image: []})())
+    monkeypatch.setattr(perception.settings, "perception_preprocess_enabled", False)
+    monkeypatch.setattr(perception.settings, "perception_uia_controls", False)
+    monkeypatch.setattr(perception.settings, "perception_qrcode_enabled", False)
+
+    # hide_self=True: capture runs inside the hidden context.
+    perception.get_screen_representation(hide_self=True)
+    assert captures["flag_during"] is True
+    assert state["hidden"] is False  # restored after the block
+
+    # hide_self=False: capture runs with the flag still False (never hidden).
+    captures["flag_during"] = None
+    perception.get_screen_representation(hide_self=False)
+    assert captures["flag_during"] is False
+    assert state["hidden"] is False
+
+
+def test_perceive_screen_forwards_hide_self(monkeypatch):
+    """perceive_screen forwards hide_self to get_screen_representation."""
+    import agent_controller.perception as perception
+
+    recorded = {}
+
+    class _Rep:
+        def to_markup(self):
+            return ""
+
+    def fake_get(scope="screen", hide_self=False):
+        recorded["scope"] = scope
+        recorded["hide_self"] = hide_self
+        return _Rep()
+
+    monkeypatch.setattr(perception, "get_screen_representation", fake_get)
+
+    perception.perceive_screen(hide_self=True)
+    assert recorded["hide_self"] is True
