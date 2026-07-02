@@ -3,8 +3,10 @@ any error returns [] / False rather than raising."""
 
 from __future__ import annotations
 
+import contextlib
 import sys
-from typing import List, Optional, Tuple
+import time
+from typing import Iterator, List, Optional, Set, Tuple
 
 
 def list_windows() -> List[Tuple[int, str]]:
@@ -108,3 +110,126 @@ def resize_window(
         return True
     except Exception:  # noqa: BLE001
         return False
+
+
+def get_own_hwnd() -> Optional[int]:
+    """Best-effort: find this process's own top-level window HWND (Windows-only).
+
+    Builds a PID set of the current process and its ancestors, then returns the
+    first visible top-level window belonging to any of those PIDs. Falls back to
+    the console window. Returns ``None`` on non-Windows or any error.
+    """
+    if sys.platform != "win32":
+        return None
+    try:
+        import win32gui
+        import win32process
+    except Exception:  # noqa: BLE001
+        return None
+
+    import os
+
+    pids: Set[int] = {os.getpid()}
+    try:
+        import psutil
+
+        for parent in psutil.Process().parents():
+            try:
+                pids.add(parent.pid)
+            except Exception:  # noqa: BLE001
+                pass
+    except Exception:  # noqa: BLE001
+        pass  # fall back to current PID only
+
+    found: Optional[int] = None
+
+    def _enum(hwnd, _ctx):
+        nonlocal found
+        if found is not None:
+            return True
+        try:
+            if win32gui.IsWindowVisible(hwnd):
+                _tid, pid = win32process.GetWindowThreadProcessId(hwnd)
+                if pid in pids:
+                    found = hwnd
+        except Exception:  # noqa: BLE001
+            pass
+        return True  # keep enumerating (some pywin32 builds stop on falsy)
+
+    try:
+        win32gui.EnumWindows(_enum, None)
+    except Exception:  # noqa: BLE001
+        pass
+
+    if found is not None:
+        return found
+
+    # Fall back to the console window if it belongs to one of our PIDs.
+    try:
+        get_console = getattr(win32gui, "GetConsoleWindow", None)
+        if get_console is None:
+            try:
+                import win32console
+
+                get_console = win32console.GetConsoleWindow
+            except Exception:  # noqa: BLE001
+                get_console = None
+        console = get_console() if get_console is not None else 0
+        if console:
+            _tid, pid = win32process.GetWindowThreadProcessId(console)
+            if pid in pids:
+                return console
+    except Exception:  # noqa: BLE001
+        pass
+
+    return None
+
+
+@contextlib.contextmanager
+def hidden_own_window() -> Iterator[None]:
+    """Hide this process's own window for the duration of the block, then restore.
+
+    Best-effort: if the own window can't be found, or any error occurs before the
+    body runs, the context is still usable (yields) and no restore is attempted.
+    The window is only restored if it was visible before hiding.
+    """
+    hwnd = get_own_hwnd()
+    if hwnd is None:
+        yield
+        return
+
+    try:
+        import win32con
+        import win32gui
+    except Exception:  # noqa: BLE001
+        yield
+        return
+
+    was_visible = False
+    try:
+        was_visible = bool(win32gui.IsWindowVisible(hwnd))
+        if was_visible:
+            win32gui.ShowWindow(hwnd, win32con.SW_HIDE)
+            # Poll briefly (up to ~200ms) until it reports hidden.
+            deadline = time.monotonic() + 0.2
+            while time.monotonic() < deadline:
+                try:
+                    if not win32gui.IsWindowVisible(hwnd):
+                        break
+                except Exception:  # noqa: BLE001
+                    break
+                time.sleep(0.01)
+    except Exception:  # noqa: BLE001
+        # Something went wrong before yielding; keep the context usable and skip
+        # restore (we can't be sure the window state is what we recorded).
+        yield
+        return
+
+    try:
+        yield
+    finally:
+        if was_visible:
+            try:
+                win32gui.ShowWindow(hwnd, win32con.SW_SHOW)
+            except Exception:  # noqa: BLE001
+                pass
