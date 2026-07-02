@@ -317,6 +317,7 @@ class ScreenshotTool(Tool):
         "截取屏幕并返回带 ID 的文本化元素列表。"
         "scope='screen'（默认）截取整个屏幕；scope='window' 只截取当前活动窗口"
         "（更快、更聚焦；无可用前台窗口时自动回退全屏）。"
+        "hide_self=true（默认）会先隐藏本 agent 的终端窗口。"
     )
     inputs = {
         "scope": {
@@ -325,14 +326,20 @@ class ScreenshotTool(Tool):
             "default": "screen",
             "nullable": True,
         },
+        "hide_self": {
+            "type": "boolean",
+            "description": "是否先隐藏本 agent 的终端窗口再截图，默认 true",
+            "default": True,
+            "nullable": True,
+        },
     }
     output_type = "string"
 
-    def forward(self, scope: str = "screen") -> str:
+    def forward(self, scope: str = "screen", hide_self: bool = True) -> str:
         from agent_controller.perception import perceive_screen
 
         scope = scope if scope in ("screen", "window") else "screen"
-        return perceive_screen(scope=scope)
+        return perceive_screen(scope=scope, hide_self=hide_self)
 
 
 def _parse_region(region):

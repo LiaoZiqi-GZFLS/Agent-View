@@ -40,21 +40,35 @@ def test_screenshot_tool_input_schema_has_scope():
 def test_screenshot_tool_scope_default_forwards_screen():
     with patch("agent_controller.perception.perceive_screen", return_value="ok") as mock:
         result = ScreenshotTool().forward()
-    mock.assert_called_once_with(scope="screen")
+    mock.assert_called_once_with(scope="screen", hide_self=True)
     assert result == "ok"
 
 
 def test_screenshot_tool_scope_window_forwards():
     with patch("agent_controller.perception.perceive_screen", return_value="ok") as mock:
         result = ScreenshotTool().forward("window")
-    mock.assert_called_once_with(scope="window")
+    mock.assert_called_once_with(scope="window", hide_self=True)
     assert result == "ok"
 
 
 def test_screenshot_tool_scope_junk_defaults_to_screen():
     with patch("agent_controller.perception.perceive_screen", return_value="ok") as mock:
         result = ScreenshotTool().forward("garbage")
-    mock.assert_called_once_with(scope="screen")
+    mock.assert_called_once_with(scope="screen", hide_self=True)
+    assert result == "ok"
+
+
+def test_screenshot_tool_hide_self_default_true():
+    with patch("agent_controller.perception.perceive_screen", return_value="ok") as mock:
+        result = ScreenshotTool().forward()
+    mock.assert_called_once_with(scope="screen", hide_self=True)
+    assert result == "ok"
+
+
+def test_screenshot_tool_hide_self_false():
+    with patch("agent_controller.perception.perceive_screen", return_value="ok") as mock:
+        result = ScreenshotTool().forward(hide_self=False)
+    mock.assert_called_once_with(scope="screen", hide_self=False)
     assert result == "ok"
 
 
