@@ -373,9 +373,10 @@ def build_bundle(profile: str, output_dir: Path, skip_vision: bool = False, capt
         cap_pip = cap_env / "Scripts" / "pip.exe"
         run([str(cap_pip), "install", "-r", str(REPO_ROOT / "requirements-caption.txt")])
 
-        # 4. Copy worker script.
+        # 4. Copy worker scripts.
         scripts_dir = ensure_dir(bundle_root / "scripts")
         shutil.copy(REPO_ROOT / "scripts" / "caption_worker.py", scripts_dir / "caption_worker.py")
+        shutil.copy(REPO_ROOT / "scripts" / "paddleocr_worker.py", scripts_dir / "paddleocr_worker.py")
 
         # 5. Download portable Node and warm npx cache.
         download_portable_node(bundle_root)
