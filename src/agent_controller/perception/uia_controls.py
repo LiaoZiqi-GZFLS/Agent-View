@@ -13,11 +13,9 @@ returns ``[]`` — it must never break a screenshot.
 Coordinate space: the rest of the perception pipeline works in physical pixels
 (``mss`` capture), and ``ActionExecutor`` divides every click coordinate by the
 ``CoordinateScaler`` ratio at action time. ``uiautomation``'s
-``BoundingRectangle`` reports the same logical coordinate space that
-``pyautogui`` clicks in (this process is non-DPI-aware by default, matching
-``win32 GetWindowRect`` in ``window.py``). So we multiply UIA rects by the
-display scale to express them in physical pixels; the executor then divides by
-the same scale, round-tripping back to the correct logical point.
+``BoundingRectangle`` already returns physical screen pixels, so no scaling is
+performed here. The pipeline and ``ActionExecutor`` both work in physical pixels
+for UIA bboxes.
 """
 import sys
 from typing import List, Optional, Tuple
@@ -65,13 +63,14 @@ def _normalize_window_button(name: str) -> Optional[str]:
     return None
 
 
-def _rect_to_bbox(rect, scale: float) -> Optional[Tuple[int, int, int, int]]:
-    """Convert a UIA BoundingRectangle to a scaled physical-pixel bbox.
+def _rect_to_bbox(rect) -> Optional[Tuple[int, int, int, int]]:
+    """Convert a UIA BoundingRectangle to a physical-pixel bbox.
 
     Accepts either a ``uiautomation.Rect``-like object (``.left/.top/.right/
-    .bottom``) or a 4-tuple ``(left, top, right, bottom)``. Returns
-    ``(left, top, width, height)`` in physical pixels, or None for a degenerate
-    (zero-area / offscreen) rectangle.
+    .bottom``) or a 4-tuple ``(left, top, right, bottom)``. UIA already reports
+    physical screen pixels, so no scaling is applied. Returns
+    ``(left, top, width, height)``, or None for a degenerate (zero-area /
+    offscreen) rectangle.
     """
     try:
         if hasattr(rect, "left"):
@@ -85,10 +84,10 @@ def _rect_to_bbox(rect, scale: float) -> Optional[Tuple[int, int, int, int]]:
     if width <= 0 or height <= 0:
         return None
     return (
-        round(left * scale),
-        round(top * scale),
-        round(width * scale),
-        round(height * scale),
+        round(left),
+        round(top),
+        round(width),
+        round(height),
     )
 
 
@@ -333,7 +332,7 @@ def _iter_nodes(root):
                 stack.append((child, depth + 1))
 
 
-def _build_elements(root, scale, with_state, full_tree, scrollable, max_items):
+def _build_elements(root, with_state, full_tree, scrollable, max_items):
     elements: List[UIElement] = []
     item_count = 0
     try:
@@ -360,7 +359,7 @@ def _build_elements(root, scale, with_state, full_tree, scrollable, max_items):
                 state = _scroll_state(node)
             else:
                 continue
-            bbox = _rect_to_bbox(rect, scale)
+            bbox = _rect_to_bbox(rect)
             if bbox is None:
                 continue
             elements.append(
@@ -392,8 +391,9 @@ def enumerate_window_controls(
     ``uiautomation`` is unavailable, or on any traversal error.
 
     Args:
-        scale: Physical/logical pixel ratio. Defaults to a freshly detected
-            :class:`CoordinateScaler` scale. Injected by tests.
+        scale: Deprecated / no-op. ``uiautomation.BoundingRectangle`` already
+            returns physical pixels, so no scaling is applied. Kept for
+            backward compatibility with callers that pass it.
         with_state: Broaden enumeration to stateful controls and attach state.
             Defaults to ``settings.perception_uia_state``. Injected by tests.
         full_tree: Inject the full interactive UIA tree (buttons, hyperlinks,
@@ -424,18 +424,6 @@ def enumerate_window_controls(
     except Exception:  # noqa: BLE001 - config unavailable; use safe defaults
         settings = None
 
-    if scale is None:
-        try:
-            from agent_controller.action.scaling import CoordinateScaler
-
-            if settings is not None and settings.action_per_monitor_dpi:
-                hwnd = getattr(root, "NativeWindowHandle", 0) or 0
-                scale = CoordinateScaler.for_window(hwnd).scale
-            else:
-                scale = CoordinateScaler.detect().scale
-        except Exception:  # noqa: BLE001 - fall back to identity
-            scale = 1.0
-
     if with_state is None:
         try:
             with_state = settings.perception_uia_state if settings is not None else False
@@ -449,4 +437,4 @@ def enumerate_window_controls(
     if max_items is None:
         max_items = settings.perception_uia_max_items if settings is not None else 0
 
-    return _build_elements(root, scale, with_state, full_tree, scrollable, max_items)
+    return _build_elements(root, with_state, full_tree, scrollable, max_items)

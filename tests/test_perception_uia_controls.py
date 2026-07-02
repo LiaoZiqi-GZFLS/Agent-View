@@ -50,19 +50,19 @@ class _Rect:
         self.left, self.top, self.right, self.bottom = left, top, right, bottom
 
 
-def test_rect_to_bbox_object_scaled():
-    bbox = _rect_to_bbox(_Rect(10, 20, 30, 50), scale=2.0)
-    assert bbox == (20, 40, 40, 60)  # (l,t scaled), (w=20,h=30 scaled)
+def test_rect_to_bbox_object():
+    bbox = _rect_to_bbox(_Rect(10, 20, 30, 50))
+    assert bbox == (10, 20, 20, 30)
 
 
-def test_rect_to_bbox_tuple_identity_scale():
-    bbox = _rect_to_bbox((10, 20, 60, 120), scale=1.0)
+def test_rect_to_bbox_tuple_identity():
+    bbox = _rect_to_bbox((10, 20, 60, 120))
     assert bbox == (10, 20, 50, 100)
 
 
 def test_rect_to_bbox_degenerate_returns_none():
-    assert _rect_to_bbox(_Rect(10, 10, 10, 50), scale=1.0) is None  # zero width
-    assert _rect_to_bbox(_Rect(10, 10, 50, 10), scale=1.0) is None  # zero height
+    assert _rect_to_bbox(_Rect(10, 10, 10, 50)) is None  # zero width
+    assert _rect_to_bbox(_Rect(10, 10, 50, 10)) is None  # zero height
 
 
 # --- _classify --------------------------------------------------------------
@@ -249,7 +249,7 @@ def test_enumerate_maps_controls(monkeypatch):
                      children=[scrollbar, close_btn, plain_btn])
     _install_fake_uiautomation(monkeypatch, root)
 
-    elements = enumerate_window_controls(scale=1.0)
+    elements = enumerate_window_controls()
     types_seen = {(e.type, e.text) for e in elements}
     assert ("scrollbar", "Vertical") in types_seen
     assert ("window_button", "Close") in types_seen
@@ -259,14 +259,14 @@ def test_enumerate_maps_controls(monkeypatch):
     assert all(e.confidence == uia_controls._UIA_CONFIDENCE for e in elements)
 
 
-def test_enumerate_applies_scale(monkeypatch):
+def test_enumerate_ignores_scale(monkeypatch):
     scrollbar = _FakeNode("ScrollBarControl", "V", (10, 20, 30, 220))
     root = _FakeNode("WindowControl", "App", (0, 0, 400, 600), children=[scrollbar])
     _install_fake_uiautomation(monkeypatch, root)
 
     elements = enumerate_window_controls(scale=2.0)
     sb = next(e for e in elements if e.type == "scrollbar")
-    assert sb.bbox == (20, 40, 40, 400)  # rect * 2
+    assert sb.bbox == (10, 20, 20, 200)  # physical pixels, scale ignored
 
 
 def test_enumerate_empty_when_no_foreground(monkeypatch):
@@ -274,13 +274,13 @@ def test_enumerate_empty_when_no_foreground(monkeypatch):
     fake.GetForegroundControl = lambda: None
     monkeypatch.setitem(sys.modules, "uiautomation", fake)
     monkeypatch.setattr(uia_controls.sys, "platform", "win32")
-    assert enumerate_window_controls(scale=1.0) == []
+    assert enumerate_window_controls() == []
 
 
 from agent_controller.config import settings as real_settings
 
 
-def test_enumerate_uses_per_window_scale_when_configured(monkeypatch):
+def test_enumerate_per_window_scale_no_longer_used(monkeypatch):
     scrollbar = _FakeNode("ScrollBarControl", "V", (10, 20, 30, 220), hwnd=42)
     root = _FakeNode("WindowControl", "App", (0, 0, 400, 600), children=[scrollbar], hwnd=42)
     _install_fake_uiautomation(monkeypatch, root)
@@ -299,8 +299,8 @@ def test_enumerate_uses_per_window_scale_when_configured(monkeypatch):
 
     elements = enumerate_window_controls()
     sb = next(e for e in elements if e.type == "scrollbar")
-    assert sb.bbox == (20, 40, 40, 400)
-    assert calls == [42]
+    assert sb.bbox == (10, 20, 20, 200)  # physical pixels, scale lookup ignored
+    assert calls == []  # no per-window scale lookup happens anymore
 
     monkeypatch.setattr(scaling, "_scale_for_window", original)
 
@@ -311,7 +311,7 @@ def test_enumerate_with_state_attaches_state(monkeypatch):
     root = _FakeNode("WindowControl", "App", (0, 0, 400, 600), children=[checkbox])
     _install_fake_uiautomation(monkeypatch, root)
 
-    elements = enumerate_window_controls(scale=1.0, with_state=True)
+    elements = enumerate_window_controls(with_state=True)
     chk = next(e for e in elements if e.type == "checkbox")
     assert chk.text == "记住我"
     assert chk.state == "unchecked"
@@ -324,7 +324,7 @@ def test_enumerate_without_state_skips_stateful_controls(monkeypatch):
     _install_fake_uiautomation(monkeypatch, root)
 
     # with_state off: checkbox is not a default-set control, so not emitted.
-    elements = enumerate_window_controls(scale=1.0, with_state=False)
+    elements = enumerate_window_controls(with_state=False)
     assert all(e.type != "checkbox" for e in elements)
 
 
@@ -398,9 +398,9 @@ def test_enumerate_full_tree_caps_items(monkeypatch):
     ]
     monkeypatch.setattr(uc.sys, "platform", "win32")
     monkeypatch.setattr(uc, "_iter_nodes", lambda root: [(n, 0) for n in nodes])
-    monkeypatch.setattr(uc, "_rect_to_bbox", lambda rect, scale: (0, 0, 10, 10))
+    monkeypatch.setattr(uc, "_rect_to_bbox", lambda rect: (0, 0, 10, 10))
     out = uc._build_elements(
-        root=object(), scale=1.0, with_state=False,
+        root=object(), with_state=False,
         full_tree=True, scrollable=False, max_items=1,
     )
     types = [e.type for e in out]
