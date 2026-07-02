@@ -313,14 +313,26 @@ class ContextTool(Tool):
 
 class ScreenshotTool(Tool):
     name = "screenshot"
-    description = "截取当前屏幕并返回带 ID 的文本化元素列表。"
-    inputs = {}
+    description = (
+        "截取屏幕并返回带 ID 的文本化元素列表。"
+        "scope='screen'（默认）截取整个屏幕；scope='window' 只截取当前活动窗口"
+        "（更快、更聚焦；无可用前台窗口时自动回退全屏）。"
+    )
+    inputs = {
+        "scope": {
+            "type": "string",
+            "description": "screen（默认，整屏）或 window（仅当前活动窗口）",
+            "default": "screen",
+            "nullable": True,
+        },
+    }
     output_type = "string"
 
-    def forward(self) -> str:
+    def forward(self, scope: str = "screen") -> str:
         from agent_controller.perception import perceive_screen
 
-        return perceive_screen()
+        scope = scope if scope in ("screen", "window") else "screen"
+        return perceive_screen(scope=scope)
 
 
 def _parse_region(region):

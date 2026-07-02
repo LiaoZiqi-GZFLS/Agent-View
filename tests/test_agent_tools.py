@@ -30,6 +30,34 @@ def test_screenshot_tool_name():
     assert ScreenshotTool().name == "screenshot"
 
 
+def test_screenshot_tool_input_schema_has_scope():
+    inputs = ScreenshotTool().inputs
+    assert "scope" in inputs
+    assert inputs["scope"]["default"] == "screen"
+    assert inputs["scope"].get("nullable") is True
+
+
+def test_screenshot_tool_scope_default_forwards_screen():
+    with patch("agent_controller.perception.perceive_screen", return_value="ok") as mock:
+        result = ScreenshotTool().forward()
+    mock.assert_called_once_with(scope="screen")
+    assert result == "ok"
+
+
+def test_screenshot_tool_scope_window_forwards():
+    with patch("agent_controller.perception.perceive_screen", return_value="ok") as mock:
+        result = ScreenshotTool().forward("window")
+    mock.assert_called_once_with(scope="window")
+    assert result == "ok"
+
+
+def test_screenshot_tool_scope_junk_defaults_to_screen():
+    with patch("agent_controller.perception.perceive_screen", return_value="ok") as mock:
+        result = ScreenshotTool().forward("garbage")
+    mock.assert_called_once_with(scope="screen")
+    assert result == "ok"
+
+
 def test_click_tool_name():
     assert ClickTool().name == "click"
 
