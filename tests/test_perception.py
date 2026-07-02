@@ -1,5 +1,9 @@
 """Tests for the perception module."""
 
+import json
+import os
+from pathlib import Path
+
 from PIL import Image, ImageDraw
 import pytest
 
@@ -8,6 +12,7 @@ from agent_controller.perception.window import WindowInfo, get_active_window, ge
 from agent_controller.perception.ocr import (
     OCRResult,
     EasyOCREngine,
+    OCRSubprocessError,
     PaddleOCREngine,
     TesseractEngine,
     get_ocr_engine,
@@ -123,6 +128,175 @@ def test_tesseract_engine_uses_chinese_english_lang():
     assert seen["lang"] == "chi_sim+eng"
 
 
+# --- PaddleOCR subprocess boundary helpers ---------------------------------
+
+_FAKE_WORKER_OK = """
+import json, sys
+for line in sys.stdin:
+    line = line.strip()
+    if not line:
+        continue
+    req = json.loads(line)
+    if req.get("type") == "ping":
+        print(json.dumps({"type": "pong"}), flush=True)
+    elif req.get("type") == "ocr":
+        print(json.dumps({
+            "type": "ocr",
+            "results": [{"text": "Subprocess", "bbox": [10, 20, 30, 40], "confidence": 0.99}]
+        }), flush=True)
+"""
+
+_FAKE_WORKER_GPU_FAIL = """
+import json, sys
+print(json.dumps({"type": "error", "error": "simulated GPU init failure"}), flush=True)
+sys.exit(1)
+"""
+
+_FAKE_WORKER_SLEEP = """
+import sys, time
+for line in sys.stdin:
+    time.sleep(100)
+"""
+
+_FAKE_WORKER_CRASH_ONCE = """
+import json, sys, os
+
+_STATE_FILE = os.environ.get("_FAKE_WORKER_STATE_FILE")
+
+def _read_count():
+    try:
+        with open(_STATE_FILE, "r") as f:
+            return int(f.read().strip())
+    except Exception:
+        return 0
+
+def _write_count(n):
+    with open(_STATE_FILE, "w") as f:
+        f.write(str(n))
+
+for line in sys.stdin:
+    line = line.strip()
+    if not line:
+        continue
+    req = json.loads(line)
+    if req.get("type") == "ping":
+        print(json.dumps({"type": "pong"}), flush=True)
+        continue
+    if req.get("type") == "ocr":
+        count = _read_count()
+        _write_count(count + 1)
+        print(json.dumps({
+            "type": "ocr",
+            "results": [{"text": f"call-{count}", "bbox": [0, 0, 10, 10], "confidence": 0.9}]
+        }), flush=True)
+        if count == 0:
+            sys.exit(1)  # crash after first response
+"""
+
+
+def _write_fake_worker(content: str, tmp_path) -> Path:
+    script = tmp_path / "fake_paddleocr_worker.py"
+    script.write_text(content, encoding="utf-8")
+    return script
+
+
+def _patch_worker_script(monkeypatch, script_path: Path):
+    monkeypatch.setattr(
+        "agent_controller.perception.ocr._PaddleWorkerClient._find_worker_script",
+        lambda self: str(script_path),
+    )
+
+
+# --- PaddleOCR engine tests (subprocess boundary) --------------------------
+
+
+def test_paddle_engine_recognize_via_subprocess(monkeypatch, tmp_path):
+    """PaddleOCREngine now delegates to a subprocess worker; verify the
+    response is parsed back into OCRResults."""
+    script = _write_fake_worker(_FAKE_WORKER_OK, tmp_path)
+    _patch_worker_script(monkeypatch, script)
+
+    engine = PaddleOCREngine(force_device="cpu")
+    img = Image.new("RGB", (100, 50), color="white")
+    results = engine.recognize(img)
+
+    assert len(results) == 1
+    assert results[0].text == "Subprocess"
+    assert results[0].bbox == (10, 20, 30, 40)
+    assert results[0].confidence == 0.99
+
+
+def test_paddle_engine_reuses_worker_process(monkeypatch, tmp_path):
+    """The long-running worker process should be reused across calls."""
+    script = _write_fake_worker(_FAKE_WORKER_OK, tmp_path)
+    _patch_worker_script(monkeypatch, script)
+
+    engine = PaddleOCREngine(force_device="cpu")
+    img = Image.new("RGB", (32, 32), color="white")
+    engine.recognize(img)
+    pid1 = engine._ensure_client()._proc.pid
+    engine.recognize(img)
+    pid2 = engine._ensure_client()._proc.pid
+
+    assert pid1 == pid2
+
+
+def test_paddle_engine_restarts_worker_after_crash(monkeypatch, tmp_path):
+    """If the worker process dies, the next call must spawn a fresh process."""
+    script = _write_fake_worker(_FAKE_WORKER_CRASH_ONCE, tmp_path)
+    state_file = tmp_path / "worker_state.txt"
+    state_file.write_text("0", encoding="utf-8")
+    monkeypatch.setenv("_FAKE_WORKER_STATE_FILE", str(state_file))
+    _patch_worker_script(monkeypatch, script)
+
+    engine = PaddleOCREngine(force_device="cpu")
+    img = Image.new("RGB", (32, 32), color="white")
+
+    results1 = engine.recognize(img)
+    pid1 = engine._ensure_client()._proc.pid
+    assert results1[0].text == "call-0"
+
+    # Wait for the process to actually exit.
+    engine._ensure_client()._proc.wait(timeout=5)
+
+    results2 = engine.recognize(img)
+    pid2 = engine._ensure_client()._proc.pid
+    assert results2[0].text == "call-1"
+    assert pid1 != pid2
+
+
+def test_paddle_engine_subprocess_timeout(monkeypatch, tmp_path):
+    """A hung worker must raise OCRSubprocessError, not hang forever."""
+    import agent_controller.config as config
+
+    script = _write_fake_worker(_FAKE_WORKER_SLEEP, tmp_path)
+    _patch_worker_script(monkeypatch, script)
+    monkeypatch.setattr(config.settings, "ocr_paddle_worker_timeout", 1)
+
+    engine = PaddleOCREngine(force_device="cpu")
+    img = Image.new("RGB", (32, 32), color="white")
+
+    with pytest.raises(OCRSubprocessError):
+        engine.recognize(img)
+
+
+def test_paddle_gpu_failure_not_silent(monkeypatch, tmp_path):
+    """When force_device='gpu', the worker must not silently fall back to CPU;
+    initialization errors must propagate as OCRSubprocessError."""
+    script = _write_fake_worker(_FAKE_WORKER_GPU_FAIL, tmp_path)
+    _patch_worker_script(monkeypatch, script)
+
+    engine = PaddleOCREngine(force_device="gpu")
+    img = Image.new("RGB", (32, 32), color="white")
+
+    with pytest.raises(OCRSubprocessError) as exc_info:
+        engine.recognize(img)
+    assert "simulated GPU init failure" in str(exc_info.value)
+
+
+# --- auto backend resolution -----------------------------------------------
+
+
 def test_auto_backend_falls_back_to_tesseract(monkeypatch):
     # GPU paddle and EasyOCR probes fail; Tesseract probe succeeds and is chosen
     # before CPU paddle.
@@ -191,22 +365,6 @@ def test_auto_backend_all_failed_returns_unprobed_fallback(monkeypatch):
     engine, probed = _resolve_auto_backend()
     assert isinstance(engine, EasyOCREngine)
     assert probed is False
-    """When force_device='gpu', PaddleOCREngine must not silently fall back to CPU."""
-    calls = []
-
-    def fake_paddleocr(*args, **kwargs):
-        calls.append(kwargs.get("device"))
-        if kwargs.get("device") == "gpu":
-            raise OSError("simulated WinError 127")
-        # CPU fallback should never be reached in this mode.
-        return object()
-
-    monkeypatch.setattr("paddleocr.PaddleOCR", fake_paddleocr)
-    eng = PaddleOCREngine(force_device="gpu")
-    with pytest.raises(OSError):
-        eng._lazy_init()
-    assert "gpu" in calls
-    assert "cpu" not in calls
 
 
 def test_get_ocr_engine_is_cached():
