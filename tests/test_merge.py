@@ -19,3 +19,12 @@ def test_keeps_non_overlapping():
 
 def test_empty_input_returns_empty():
     assert deduplicate_elements([]) == []
+
+
+def test_deduplicate_merges_uia_and_opencv_boxes():
+    bbox = (100, 200, 40, 30)
+    opencv = UIElement(type="button", bbox=bbox, confidence=0.55, text="")
+    uia = UIElement(type="window_button", bbox=bbox, confidence=0.99, text="Close")
+    result = deduplicate_elements([opencv, uia])
+    assert len(result) == 1
+    assert result[0].type == "window_button"  # UIA wins on confidence/text
