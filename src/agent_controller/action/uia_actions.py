@@ -96,8 +96,12 @@ def _iou(a: Tuple[int, int, int, int], b: Tuple[int, int, int, int]) -> float:
     return inter / union if union else 0.0
 
 
-def _bbox_from_rect(rect, scale: float) -> Optional[Tuple[int, int, int, int]]:
-    """Convert a UIA rect to a physical-pixel bbox, mirroring uia_controls."""
+def _bbox_from_rect(rect) -> Optional[Tuple[int, int, int, int]]:
+    """Convert a UIA rect to a physical-pixel bbox.
+
+    Perception now injects UIA rects in physical pixels, so action-time
+    matching uses them directly without DPI scaling.
+    """
     try:
         if hasattr(rect, "left"):
             left, top, right, bottom = rect.left, rect.top, rect.right, rect.bottom
@@ -109,12 +113,7 @@ def _bbox_from_rect(rect, scale: float) -> Optional[Tuple[int, int, int, int]]:
     height = bottom - top
     if width <= 0 or height <= 0:
         return None
-    return (
-        round(left * scale),
-        round(top * scale),
-        round(width * scale),
-        round(height * scale),
-    )
+    return (round(left), round(top), round(width), round(height))
 
 
 def _text_matches(element_text: str, uia_name: str, element_type: str) -> bool:
@@ -135,7 +134,7 @@ def _text_matches(element_text: str, uia_name: str, element_type: str) -> bool:
 
 
 def _find_uia_element(
-    uia, element: UIElement, scale: float
+    uia, element: UIElement
 ) -> Optional:
     """Find the live UIA control matching ``element`` in the foreground window."""
     expected_type = _control_type_for_element_type(element.type)
@@ -175,7 +174,7 @@ def _find_uia_element(
             stack.extend((c, depth + 1) for c in reversed(children))
             continue
 
-        node_bbox = _bbox_from_rect(rect, scale)
+        node_bbox = _bbox_from_rect(rect)
         if node_bbox is None:
             stack.extend((c, depth + 1) for c in reversed(children))
             continue
@@ -293,12 +292,7 @@ def try_uia_action(element: UIElement, action: str, **kwargs) -> bool:
     if uia is None:
         return False
 
-    # Scale here is only used to compare bboxes; if detection used the wrong
-    # global scale, IoU may drop, but a text+type match still allows fallback.
-    from agent_controller.action.scaling import CoordinateScaler
-
-    scale = CoordinateScaler.detect().scale
-    node = _find_uia_element(uia, element, scale)
+    node = _find_uia_element(uia, element)
     if node is None:
         return False
 

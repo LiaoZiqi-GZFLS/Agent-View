@@ -61,7 +61,7 @@ def test_find_uia_element_matches_by_type_text_and_bbox():
     fake_uia.GetForegroundControl.return_value = root
 
     element = UIElement(type="button", bbox=(10, 20, 20, 20), confidence=1.0, text="OK")
-    found = _find_uia_element(fake_uia, element, scale=1.0)
+    found = _find_uia_element(fake_uia, element)
     assert found is ok
 
 
@@ -73,7 +73,7 @@ def test_find_uia_element_returns_none_when_type_differs():
     fake_uia.GetForegroundControl.return_value = root
 
     element = UIElement(type="button", bbox=(10, 20, 20, 20), confidence=1.0, text="OK")
-    assert _find_uia_element(fake_uia, element, scale=1.0) is None
+    assert _find_uia_element(fake_uia, element) is None
 
 
 def test_find_uia_element_returns_none_when_text_mismatches():
@@ -84,7 +84,7 @@ def test_find_uia_element_returns_none_when_text_mismatches():
     fake_uia.GetForegroundControl.return_value = root
 
     element = UIElement(type="button", bbox=(10, 20, 20, 20), confidence=1.0, text="OK")
-    assert _find_uia_element(fake_uia, element, scale=1.0) is None
+    assert _find_uia_element(fake_uia, element) is None
 
 
 def test_find_uia_element_window_button_allows_suffixed_name():
@@ -97,7 +97,7 @@ def test_find_uia_element_window_button_allows_suffixed_name():
     element = UIElement(
         type="window_button", bbox=(380, 0, 20, 20), confidence=1.0, text="Close"
     )
-    found = _find_uia_element(fake_uia, element, scale=1.0)
+    found = _find_uia_element(fake_uia, element)
     assert found is btn
 
 

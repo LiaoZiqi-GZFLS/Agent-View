@@ -103,10 +103,9 @@ class ActionExecutor:
         except Exception:  # noqa: BLE001
             return None
         try:
-            scale = CoordinateScaler.detect().scale
             from agent_controller.action.uia_actions import _find_uia_element
 
-            node = _find_uia_element(uiautomation, element, scale)
+            node = _find_uia_element(uiautomation, element)
             if node is None:
                 return None
             pattern = node.GetRangeValuePattern()
