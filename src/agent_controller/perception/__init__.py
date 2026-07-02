@@ -111,7 +111,8 @@ def _crop_box_physical(rect, scale, img_w, img_h):
 
     ``rect`` is ``(left, top, width, height)`` in the logical coordinate space
     pygetwindow reports (this process is DPI-unaware); the screenshot is in
-    physical pixels, so multiply by ``scale`` (the same ratio uia_controls uses).
+    physical pixels, so multiply by ``scale`` (from ``CoordinateScaler.detect()``
+    for pygetwindow logical rects).
     Returns ``(left, top, right, bottom)`` clamped to the image, or ``None`` for a
     degenerate/off-screen rect (e.g. a minimized window reporting ``-32000``),
     which signals the caller to fall back to full-screen OCR.
