@@ -111,15 +111,18 @@ def _parse_paddle_results(raw: Any) -> List[Dict[str, Any]]:
 
 
 def _resolve_device(pref: str) -> str:
-    """Resolve the OCR device preference, degrading to CPU when no GPU.
+    """Resolve the OCR device preference.
 
-    ``cpu`` forces CPU. ``auto``/``gpu`` use the GPU only when a CUDA-enabled
-    paddle build with a visible device is present; otherwise they fall back
-    to CPU (a forced ``gpu`` logs a warning on fallback).
+    ``cpu`` forces CPU. ``gpu`` is honored as-is so that PaddleOCR raises on
+    a missing GPU and the error propagates to the parent. Only ``auto`` downgrades
+    to CPU when no CUDA paddle/GPU is available.
     """
     if pref == "cpu":
         return "cpu"
+    if pref == "gpu":
+        return "gpu"
 
+    # pref == "auto"
     has_cuda = False
     try:
         import paddle
@@ -131,9 +134,6 @@ def _resolve_device(pref: str) -> str:
                 has_cuda = True
     except Exception:  # noqa: BLE001 - paddle import/probe failure => CPU
         has_cuda = False
-
-    if not has_cuda and pref == "gpu":
-        logger.warning("device=gpu requested but no CUDA paddle/GPU available; using CPU")
 
     return "gpu" if has_cuda else "cpu"
 

@@ -88,6 +88,12 @@ agent-controller = "agent_controller.cli:main"
 [tool.setuptools.packages.find]
 where = ["src"]
 
+[tool.setuptools.data-files]
+"agent_controller/scripts" = [
+    "scripts/paddleocr_worker.py",
+    "scripts/caption_worker.py",
+]
+
 [tool.pytest.ini_options]
 markers = [
     "integration: tests that require OmniParser weights and real models (deselect with '-m \"not integration\"')",

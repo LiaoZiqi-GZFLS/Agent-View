@@ -1,6 +1,7 @@
 import os
 from typing import Literal, Optional
 
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -75,6 +76,17 @@ class Settings(BaseSettings):
     # is present (else CPU), "gpu" forces GPU, "cpu" forces CPU. Best-effort —
     # an unavailable GPU degrades to CPU rather than raising.
     ocr_device: Literal["auto", "gpu", "cpu"] = "auto"
+
+    # Subprocess worker timeout (seconds) for the isolated PaddleOCR worker.
+    # Covers initialization + one OCR request; the worker is restarted on timeout.
+    ocr_paddle_worker_timeout: int = 120
+
+    @field_validator("ocr_paddle_worker_timeout")
+    @classmethod
+    def _validate_paddle_worker_timeout(cls, v: int) -> int:
+        if v < 5:
+            raise ValueError("ocr_paddle_worker_timeout must be at least 5 seconds")
+        return v
 
     # OCR only the active (foreground) window region instead of the whole
     # desktop. On CPU, full-screen OCR runs ~0.8s per text region (60-100s on a

@@ -1,5 +1,15 @@
+import base64
+import io
+import json
 import logging
+import os
+import queue
+import subprocess
+import sys
+import threading
+import weakref
 from dataclasses import dataclass
+from pathlib import Path
 from typing import List, Optional, Tuple
 
 import numpy as np
@@ -7,6 +17,10 @@ from PIL import Image
 
 
 logger = logging.getLogger(__name__)
+
+
+class OCRSubprocessError(RuntimeError):
+    """Raised when the isolated PaddleOCR worker fails or times out."""
 
 
 def _bbox_from_polygon(points):
@@ -161,123 +175,278 @@ def _parse_paddle_results(raw) -> List[OCRResult]:
     return results
 
 
+def _terminate_worker_proc(holder: List[Optional[subprocess.Popen]]) -> None:
+    """Terminate a worker process held in a mutable container; used by finalizer."""
+    proc = holder[0] if holder else None
+    if proc is None or proc.poll() is not None:
+        return
+    try:
+        proc.terminate()
+        proc.wait(timeout=2)
+    except Exception:  # noqa: BLE001 - cleanup best-effort
+        try:
+            proc.kill()
+        except Exception:
+            pass
+
+
+class _PaddleWorkerClient:
+    """Isolated-subprocess client for PaddleOCR.
+
+    Spawns ``scripts/paddleocr_worker.py`` and communicates over NDJSON on
+    stdin/stdout. Stderr is drained to the warning log. The worker is terminated
+    when the client is garbage-collected or the process exits.
+    """
+
+    def __init__(self, device: str, timeout: float, python_exe: Optional[str] = None):
+        self.device = device
+        self.timeout = float(timeout)
+        self.python_exe = python_exe or sys.executable
+        self._proc: Optional[subprocess.Popen] = None
+        self._queue: queue.Queue = queue.Queue()
+        self._lock = threading.Lock()
+        self._stdout_thread: Optional[threading.Thread] = None
+        self._stderr_thread: Optional[threading.Thread] = None
+        self._proc_holder: List[Optional[subprocess.Popen]] = [None]
+        self._worker_script = self._find_worker_script()
+        self._finalizer = weakref.finalize(
+            self, _terminate_worker_proc, self._proc_holder
+        )
+
+    def _find_worker_script(self) -> str:
+        paths = [
+            # Editable / source layout
+            Path(__file__).resolve().parents[3] / "scripts" / "paddleocr_worker.py",
+            # Installed wheel/data-files layout
+            Path(sys.prefix) / "agent_controller" / "scripts" / "paddleocr_worker.py",
+        ]
+        env_path = os.environ.get("AGENT_CONTROLLER_PADDLEOCR_WORKER")
+        if env_path:
+            paths.insert(0, Path(env_path))
+        for p in paths:
+            if p.exists():
+                return str(p)
+        raise OCRSubprocessError(
+            f"Cannot find paddleocr_worker.py; searched: {[str(p) for p in paths]}"
+        )
+
+    def start(self) -> None:
+        """Start the worker subprocess if it is not already running."""
+        if self._proc is not None and self._proc.poll() is None:
+            return
+        self.terminate()
+        q = queue.Queue()
+        self._queue = q
+        env = os.environ.copy()
+        env.setdefault("PYTHONIOENCODING", "utf-8")
+        try:
+            self._proc = subprocess.Popen(
+                [self.python_exe, self._worker_script, "--device", self.device],
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                bufsize=0,
+                env=env,
+            )
+        except Exception as exc:  # noqa: BLE001 - worker spawn best-effort
+            raise OCRSubprocessError(f"Failed to start PaddleOCR worker: {exc}")
+        self._proc_holder[0] = self._proc
+        self._stdout_thread = threading.Thread(
+            target=self._read_stdout, args=(q, self._proc.stdout), daemon=True
+        )
+        self._stderr_thread = threading.Thread(
+            target=self._read_stderr, args=(self._proc.stderr,), daemon=True
+        )
+        self._stdout_thread.start()
+        self._stderr_thread.start()
+
+        # Ensure the worker has finished model initialization and is reading stdin.
+        try:
+            proc = self._proc
+            if proc is None or proc.stdin is None:
+                raise OCRSubprocessError("PaddleOCR worker is not available")
+            proc.stdin.write(b'{"type":"ping"}\n')
+            proc.stdin.flush()
+            line = q.get(timeout=self.timeout)
+            response = json.loads(line)
+            if response.get("type") != "pong":
+                raise OCRSubprocessError(
+                    f"PaddleOCR worker did not respond to ping: {response!r}"
+                )
+        except Exception as exc:
+            self.terminate()
+            raise OCRSubprocessError(f"PaddleOCR worker initialization failed: {exc}")
+
+    def _read_stdout(self, q: queue.Queue, stdout) -> None:
+        try:
+            for line in stdout:
+                try:
+                    decoded = line.decode("utf-8", errors="replace").strip()
+                except Exception:  # noqa: BLE001
+                    continue
+                if decoded:
+                    q.put(decoded)
+        except Exception as exc:  # noqa: BLE001 - reader best-effort
+            logger.debug("PaddleOCR worker stdout reader ended: %s", exc)
+
+    def _read_stderr(self, stderr) -> None:
+        try:
+            for line in stderr:
+                try:
+                    decoded = line.decode("utf-8", errors="replace").rstrip("\n")
+                except Exception:  # noqa: BLE001
+                    continue
+                if decoded:
+                    logger.warning("[paddleocr-worker stderr] %s", decoded)
+        except Exception as exc:  # noqa: BLE001 - reader best-effort
+            logger.debug("PaddleOCR worker stderr reader ended: %s", exc)
+
+    def _drain_queue(self) -> None:
+        while not self._queue.empty():
+            try:
+                self._queue.get_nowait()
+            except queue.Empty:
+                break
+
+    def _send(self, request: dict) -> dict:
+        """Send one NDJSON request and return the parsed response dict."""
+        payload = (json.dumps(request, ensure_ascii=False) + "\n").encode("utf-8")
+        with self._lock:
+            for attempt in range(2):
+                try:
+                    self.start()
+                    proc = self._proc
+                    if proc is None or proc.stdin is None:
+                        raise OCRSubprocessError("PaddleOCR worker is not available")
+                    proc.stdin.write(payload)
+                    proc.stdin.flush()
+                    for _ in range(3):
+                        line = self._queue.get(timeout=self.timeout)
+                        try:
+                            return json.loads(line)
+                        except json.JSONDecodeError:
+                            logger.warning(
+                                "Skipping non-JSON line from PaddleOCR worker: %r", line
+                            )
+                    raise OCRSubprocessError(
+                        "No valid JSON response from PaddleOCR worker"
+                    )
+                except queue.Empty:
+                    logger.warning(
+                        "PaddleOCR worker request timed out (attempt %d)", attempt + 1
+                    )
+                    self.terminate()
+                    self._drain_queue()
+                    if attempt == 0:
+                        continue
+                    raise OCRSubprocessError(
+                        "PaddleOCR worker request timed out after retry"
+                    )
+                except (BrokenPipeError, OSError) as exc:
+                    logger.warning(
+                        "PaddleOCR worker pipe error: %s (attempt %d)", exc, attempt + 1
+                    )
+                    self.terminate()
+                    self._drain_queue()
+                    if attempt == 0:
+                        continue
+                    raise OCRSubprocessError(
+                        f"PaddleOCR worker pipe error: {exc}"
+                    )
+
+    def ocr(self, image: Image.Image) -> List[OCRResult]:
+        """Run OCR on a PIL image through the worker and return OCRResults."""
+        buf = io.BytesIO()
+        image.save(buf, format="PNG")
+        b64_image = base64.b64encode(buf.getvalue()).decode("ascii")
+        response = self._send({"type": "ocr", "image": b64_image})
+        if response.get("type") == "error":
+            raise OCRSubprocessError(
+                response.get("error", "unknown PaddleOCR worker error")
+            )
+        if response.get("type") != "ocr":
+            raise OCRSubprocessError(
+                f"Unexpected response type from PaddleOCR worker: {response.get('type')!r}"
+            )
+        results: List[OCRResult] = []
+        for item in response.get("results", []) or []:
+            try:
+                x, y, w, h = item["bbox"]
+                results.append(
+                    OCRResult(
+                        text=str(item["text"]),
+                        bbox=(int(x), int(y), int(w), int(h)),
+                        confidence=float(item.get("confidence", 1.0)),
+                    )
+                )
+            except Exception as exc:  # noqa: BLE001 - malformed item best-effort
+                logger.debug("Skipping malformed worker OCR result: %s (%s)", item, exc)
+        return results
+
+    def ping(self) -> bool:
+        """Send a ping and return True if a pong is received."""
+        try:
+            response = self._send({"type": "ping"})
+            return response.get("type") == "pong"
+        except Exception:  # noqa: BLE001 - ping best-effort
+            return False
+
+    def terminate(self) -> None:
+        """Kill the worker process if it is still alive."""
+        proc = self._proc
+        stdout_thread = self._stdout_thread
+        stderr_thread = self._stderr_thread
+        self._proc = None
+        self._stdout_thread = None
+        self._stderr_thread = None
+        self._proc_holder[0] = None
+        if proc is None or proc.poll() is not None:
+            return
+        try:
+            proc.terminate()
+            proc.wait(timeout=2)
+        except Exception:  # noqa: BLE001 - cleanup best-effort
+            try:
+                proc.kill()
+            except Exception:
+                pass
+        for t in (stdout_thread, stderr_thread):
+            if t is not None and t.is_alive():
+                try:
+                    t.join(timeout=1)
+                except Exception:  # noqa: BLE001 - cleanup best-effort
+                    pass
+
+
 class PaddleOCREngine(BaseOCREngine):
     def __init__(self, force_device: Optional[str] = None):
-        self._ocr = None
         self._force_device = force_device
+        self._client: Optional[_PaddleWorkerClient] = None
 
     def _resolve_device(self) -> str:
-        """Resolve the OCR device from settings, degrading to CPU when no GPU.
+        """Resolve the OCR device from settings without importing paddle.
 
-        ``cpu`` forces CPU. ``auto``/``gpu`` use the GPU only when a CUDA-enabled
-        paddle build with a visible device is present; otherwise they fall back
-        to CPU (a forced ``gpu`` logs a warning on fallback). Best-effort — any
-        probe failure is treated as "no GPU".
+        ``cpu`` forces CPU. ``auto``/``gpu`` are passed to the worker, which
+        performs the CUDA probe in isolation.
         """
         from agent_controller.config import settings
 
         pref = getattr(settings, "ocr_device", "auto")
-        if pref == "cpu":
+        if self._force_device == "cpu" or pref == "cpu":
             return "cpu"
-        has_cuda = False
-        try:
-            import paddle
+        return self._force_device or pref
 
-            if paddle.is_compiled_with_cuda():
-                try:
-                    has_cuda = paddle.device.cuda.device_count() > 0
-                except Exception:  # noqa: BLE001 - count probe is best-effort
-                    has_cuda = True
-        except Exception:  # noqa: BLE001 - paddle import/probe failure => CPU
-            has_cuda = False
-        if not has_cuda and pref == "gpu":
-            import logging
+    def _ensure_client(self) -> _PaddleWorkerClient:
+        if self._client is None:
+            from agent_controller.config import settings
 
-            logging.getLogger(__name__).warning(
-                "ocr_device=gpu requested but no CUDA paddle/GPU available; using CPU"
-            )
-        return "gpu" if has_cuda else "cpu"
-
-    def _lazy_init(self):
-        if self._ocr is None:
-            import os
-            import sys
-            import types
-            # Disable PaddlePaddle's new PIR executor and MKL-DNN to avoid
-            # compatibility issues on Windows and reduce startup warnings.
-            os.environ["FLAGS_enable_pir_api"] = "0"
-            os.environ["FLAGS_use_mkldnn"] = "0"
-
-            device = self._force_device or self._resolve_device()
-            if device == "gpu":
-                # Only ~free VRAM may be available (the vision servers hold the
-                # rest), and paddle's default allocator pre-reserves a large
-                # fraction up front, which would OOM. Force incremental
-                # auto-growth so OCR takes only what it needs and can coexist.
-                os.environ["FLAGS_allocator_strategy"] = "auto_growth"
-                os.environ.setdefault("FLAGS_fraction_of_gpu_memory_to_use", "0")
-
-            # PaddleX imports ``modelscope`` unconditionally at module load, and
-            # modelscope imports ``torch``. On Windows, torch's bundled cuDNN 9.x
-            # (cu118) collides *by DLL base name* with paddle-gpu's cuDNN 9.x
-            # (cu126) once paddle adds its nvidia libs to the DLL search path —
-            # the loader resolves torch's ``cudnn_cnn64_9.dll`` siblings against
-            # paddle's incompatible set and raises ``OSError [WinError 127]``,
-            # killing OCR before it starts. We never use modelscope (models are
-            # cached locally / fetched via HuggingFace), so insert a lightweight
-            # stub *before* importing paddleocr to keep torch out of this process.
-            # Best-effort and only when neither is loaded yet: if torch is
-            # already imported (e.g. an omniparser detector ran first) the stub
-            # can't help and we leave both untouched.
-            if "modelscope" not in sys.modules and "torch" not in sys.modules:
-                stub = types.ModuleType("modelscope")
-                stub.__path__ = []  # mark as a package so submodule imports miss cleanly
-                sys.modules["modelscope"] = stub
-
-            from paddleocr import PaddleOCR
-
-            common = dict(
-                lang="ch",
-                use_doc_orientation_classify=False,
-                use_doc_unwarping=False,
-                use_textline_orientation=False,
-            )
-            try:
-                # PaddleOCR 3.x: angle classification is now
-                # ``use_textline_orientation``; the doc-scan preprocessing steps
-                # are irrelevant for screenshots, so disable them to skip extra
-                # model downloads and reduce latency. ``enable_mkldnn=False`` is
-                # required on Windows — the 3.x PaddleX/PIR executor otherwise
-                # hits an unimplemented onednn attribute conversion (the legacy
-                # ``FLAGS_use_mkldnn`` env flag is ignored by this path).
-                self._ocr = PaddleOCR(device=device, enable_mkldnn=False, **common)
-            except Exception:
-                # When force_device="gpu", do NOT fall back to CPU here; let the
-                # auto-backend resolver catch the failure and try EasyOCR instead.
-                if self._force_device == "gpu":
-                    raise
-                if device == "gpu":
-                    logger.warning(
-                        "PaddleOCR GPU init failed; falling back to CPU"
-                    )
-                try:
-                    self._ocr = PaddleOCR(device="cpu", enable_mkldnn=False, **common)
-                except TypeError:
-                    # PaddleOCR 2.x signature.
-                    self._ocr = PaddleOCR(use_angle_cls=True, lang="ch")
+            device = self._resolve_device()
+            timeout = float(getattr(settings, "ocr_paddle_worker_timeout", 120))
+            self._client = _PaddleWorkerClient(device=device, timeout=timeout)
+        return self._client
 
     def recognize(self, image: Image.Image) -> List[OCRResult]:
-        self._lazy_init()
-        arr = np.array(image)
-        # PaddleOCR expects OpenCV (BGR) channel order; PIL gives us RGB.
-        if arr.ndim == 3 and arr.shape[2] == 3:
-            arr = np.ascontiguousarray(arr[:, :, ::-1])
-        predict = getattr(self._ocr, "predict", None)
-        if callable(predict):
-            raw_results = predict(arr)
-        else:
-            raw_results = self._ocr.ocr(arr)
-        return _parse_paddle_results(raw_results)
+        return self._ensure_client().ocr(image)
 
 
 _ENGINE_CACHE: dict[str, BaseOCREngine] = {}
