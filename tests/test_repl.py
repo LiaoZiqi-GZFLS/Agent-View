@@ -143,3 +143,17 @@ def test_failed_turn_does_not_kill_session_or_flip_reset():
     assert "kaboom" in result.output
     # _reset_next stays True because the turn never completed.
     assert session._reset_next is True
+
+
+def test_debug_command_toggles_visual_debug(monkeypatch):
+    import agent_controller.repl as repl
+
+    monkeypatch.setattr(repl.settings, "debug_visual", False)
+    session, calls = make_session()
+    result = session.dispatch(":debug")
+    assert "开启" in result.output
+    assert repl.settings.debug_visual is True
+
+    result = session.dispatch(":debug")
+    assert "关闭" in result.output
+    assert repl.settings.debug_visual is False

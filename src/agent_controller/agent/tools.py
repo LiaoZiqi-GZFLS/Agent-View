@@ -44,6 +44,22 @@ _EXECUTOR = ActionExecutor(
 _CODE_FILES = CodeFiles()
 
 
+def _debug_visual(tool_name: str, payload: str) -> None:
+    """Print raw visual-tool output when debug_visual is enabled.
+
+    This is intentionally a plain stdout print (not logging) so users can see
+    the payload inline in the terminal/REPL regardless of LOG_LEVEL. The header
+    makes it easy to spot and grep.
+    """
+    if not getattr(settings, "debug_visual", False):
+        return
+    sep = "\n" + "=" * 60
+    print(
+        f"\n[DEBUG] {tool_name} raw output{sep}\n{payload}\n{sep} [DEBUG] end {tool_name}\n",
+        flush=True,
+    )
+
+
 def _capture_or_none():
     """Best-effort screenshot: never raises, returns None on failure."""
     try:
@@ -339,7 +355,9 @@ class ScreenshotTool(Tool):
         from agent_controller.perception import perceive_screen
 
         scope = scope if scope in ("screen", "window") else "screen"
-        return perceive_screen(scope=scope, hide_self=hide_self)
+        markup = perceive_screen(scope=scope, hide_self=hide_self)
+        _debug_visual("screenshot", markup)
+        return markup
 
 
 def _parse_region(region):
@@ -420,11 +438,15 @@ class LookTool(Tool):
                     _record_step(
                         TrajectoryStep(tool="look", target=question, coords=(res.x, res.y))
                     )
-                    return f"已定位「{question}」。候选坐标: ({res.x},{res.y})，可用 click(\"{res.x},{res.y}\") 点击。"
-                _record_step(TrajectoryStep(tool="look", target=question))
-                return f"未能定位「{question}」。模型原话：{res.note or '（无）'}"
+                    answer = f"已定位「{question}」。候选坐标: ({res.x},{res.y})，可用 click(\"{res.x},{res.y}\") 点击。"
+                else:
+                    _record_step(TrajectoryStep(tool="look", target=question))
+                    answer = f"未能定位「{question}」。模型原话：{res.note or '（无）'}"
+                _debug_visual("look", answer)
+                return answer
             text = vm.describe(sub, question)
             _record_step(TrajectoryStep(tool="look", target=question))
+            _debug_visual("look", text)
             return text
         except Exception as exc:  # noqa: BLE001 - vision is best-effort
             return f"vision 调用失败: {exc}"
@@ -450,10 +472,14 @@ class GroundTool(Tool):
         rep = get_screen_representation()
         g = ground_target(rep, target, window=rep.window)
         if g is None:
-            return f"未能定位「{target}」"
+            answer = f"未能定位「{target}」"
+            _debug_visual("ground", answer)
+            return answer
         x, y, _ = g
         _record_step(TrajectoryStep(tool="ground", target=target, coords=(x, y)))
-        return f'候选坐标: ({x},{y})  ← 可直接用 click("{x},{y}")'
+        answer = f'候选坐标: ({x},{y})  ← 可直接用 click("{x},{y}")'
+        _debug_visual("ground", answer)
+        return answer
 
 
 class RecallTool(Tool):

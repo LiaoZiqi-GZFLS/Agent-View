@@ -256,5 +256,11 @@ class Settings(BaseSettings):
     # GLOG_minloglevel always wins.
     glog_minloglevel: int = 2
 
+    # Debug output for visual tools (screenshot / look / ground). When enabled,
+    # the raw output of these tools is printed to stdout with a [DEBUG] header
+    # so users can inspect exactly what perception/vision returns. Controlled by
+    # the --debug-visual CLI flag or the DEBUG_VISUAL environment variable.
+    debug_visual: bool = False
+
 
 settings = Settings()

@@ -13,6 +13,7 @@ All are best-effort — a store failure never masks a completed task. If all thr
 are disabled the wrapper is bypassed entirely.
 """
 import logging
+import time
 from datetime import datetime
 
 from agent_controller.config import settings
@@ -34,6 +35,45 @@ from agent_controller.planning.orchestrator import Orchestrator
 from agent_controller.repl_controls import ChatAbort
 
 logger = logging.getLogger(__name__)
+
+
+def _estimate_tokens(text: str) -> int:
+    """Rough token estimate: ~4 characters per token for CJK/Latin mixed text."""
+    return max(1, len(text) // 4)
+
+
+def _print_debug_summary(task: str, result, elapsed: float) -> None:
+    """Print per-turn debug stats: timing and estimated context/token usage.
+
+    Called while the session recorder is still active so we can count the
+    trajectory. Output goes to stdout with a [DEBUG] header.
+    """
+    from agent_controller.memory.recorder import get_current_recorder
+
+    recorder = get_current_recorder()
+    if recorder is not None:
+        step_count = len(recorder.steps)
+        traj_tokens = _estimate_tokens(
+            str([s.to_dict() for s in recorder.steps])
+        )
+    else:
+        step_count = 0
+        traj_tokens = 0
+
+    task_tokens = _estimate_tokens(task)
+    result_tokens = _estimate_tokens(str(result))
+    total_tokens = task_tokens + result_tokens + traj_tokens
+
+    sep = "\n" + "-" * 40
+    print(
+        f"\n[DEBUG] turn summary{sep}\n"
+        f"elapsed: {elapsed:.2f}s\n"
+        f"steps: {step_count}\n"
+        f"estimated tokens  task={task_tokens}  result={result_tokens}  "
+        f"trajectory={traj_tokens}  total≈{total_tokens}\n"
+        f"[DEBUG] end turn summary\n",
+        flush=True,
+    )
 
 
 # #6: sequencing markers that signal a multi-stage task worth decomposing.
@@ -112,6 +152,7 @@ def run_task(agent, task: str, *, reset: bool = True, planning: bool | None = No
     else:
         plan_on = planning
     if not mem_on and not rec_on and not plan_on:
+        start = time.perf_counter() if settings.debug_visual else None
         try:
             return _run_flat(agent, task, reset, on_step)
         except ChatAbort:
@@ -119,7 +160,11 @@ def run_task(agent, task: str, *, reset: bool = True, planning: bool | None = No
                 agent.interrupt()
             except Exception:  # noqa: BLE001
                 pass
-            return "⚠ 已中止当前任务"
+            result = "⚠ 已中止当前任务"
+            return result
+        finally:
+            if start is not None:
+                _print_debug_summary(task, "(fast path returned)", time.perf_counter() - start)
 
     recorder = None
     if mem_on:
@@ -135,6 +180,7 @@ def run_task(agent, task: str, *, reset: bool = True, planning: bool | None = No
     result = None
     error = None
     orch = None
+    start = time.perf_counter() if settings.debug_visual else None
     try:
         if plan_on:
             orch = Orchestrator(agent)
@@ -151,6 +197,8 @@ def run_task(agent, task: str, *, reset: bool = True, planning: bool | None = No
         error = exc
         raise
     finally:
+        if start is not None and error is None:
+            _print_debug_summary(task, result, time.perf_counter() - start)
         if mem_on:
             clear_current_recorder()
         if rec_on:

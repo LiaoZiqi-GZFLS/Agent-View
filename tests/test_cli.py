@@ -94,6 +94,29 @@ def test_cli_starts_mcp_manager(mock_get_mcp_manager, mock_run_task, mock_create
     mock_manager.stop.assert_awaited_once()
 
 
+@patch("agent_controller.cli.settings")
+@patch("agent_controller.cli.create_agent")
+@patch("agent_controller.cli.run_task")
+@patch("agent_controller.cli.get_mcp_manager")
+def test_cli_debug_visual_flag_sets_settings(
+    mock_get_mcp_manager, mock_run_task, mock_create_agent, mock_settings,
+):
+    """--debug-visual must enable settings.debug_visual in the run path."""
+    import asyncio
+
+    mock_manager = AsyncMock()
+    mock_get_mcp_manager.return_value = mock_manager
+    mock_agent = MagicMock()
+    mock_create_agent.return_value = mock_agent
+    mock_run_task.return_value = "done"
+    mock_settings.debug_visual = False
+
+    from agent_controller.cli import _run
+
+    asyncio.run(_run("test task", debug_visual=True))
+    assert mock_settings.debug_visual is True
+
+
 def test_configure_stdio_utf8_reconfigures_streams():
     stream = MagicMock()
     configure_stdio_utf8([stream])

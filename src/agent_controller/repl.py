@@ -7,6 +7,7 @@ Ctrl-C/EOF state machine live in cli._run_chat.
 from dataclasses import dataclass
 from typing import Callable
 
+from agent_controller.config import settings
 from agent_controller.memory.runner import run_task as _default_run_task
 from agent_controller.skills.builtin.context_skill import ContextSkill
 from agent_controller.skills.builtin.compact_skill import CompactSkill
@@ -38,6 +39,10 @@ class ChatSession:
         if text == ":reset":
             self._reset_next = True
             return DispatchResult(output="✓ 会话记忆已清空，下一轮重新开始")
+        if text == ":debug":
+            settings.debug_visual = not settings.debug_visual
+            state = "开启" if settings.debug_visual else "关闭"
+            return DispatchResult(output=f"✓ 视觉工具调试模式已{state}（screenshot/look/ground 会输出原始结果）")
         if text == ":context":
             return DispatchResult(output=self._run_skill(ContextSkill()))
         if text == ":compact":

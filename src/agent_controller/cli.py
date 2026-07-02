@@ -315,8 +315,9 @@ async def _startup(manager) -> CodeAgent:
     return agent
 
 
-async def _run(task: str) -> None:
+async def _run(task: str, debug_visual: bool = False) -> None:
     """Async body: start MCP manager, run task, stop manager."""
+    settings.debug_visual = debug_visual
     manager = get_mcp_manager()
     try:
         # _startup pays the perception cold start (PaddleOCR model build, >30s)
@@ -377,13 +378,13 @@ def _banner(fresh: bool) -> str:
     """Startup banner; notes fresh mode when active."""
     base = (
         "交互模式已启动。输入任务回车执行；"
-        "exit/quit 退出，:reset 清空会话记忆，:context/:compact 查看/压缩。"
+        "exit/quit 退出，:reset 清空会话记忆，:debug 切换视觉调试输出，:context/:compact 查看/压缩。"
         "任务执行中按 Ctrl-C 可暂停。"
     )
     return (base + "（--fresh：每轮重置）") if fresh else base
 
 
-async def _run_chat(fresh: bool = False) -> None:
+async def _run_chat(fresh: bool = False, debug_visual: bool = False) -> None:
     """Interactive REPL with per-step progress and Ctrl-C pause/resume.
 
     Starts MCP + agent + perception warmup once, then loops reading lines and
@@ -396,6 +397,7 @@ async def _run_chat(fresh: bool = False) -> None:
     from agent_controller.repl import ChatSession
     from agent_controller.repl_controls import format_step, apply_pause_action
 
+    settings.debug_visual = debug_visual
     state = {"in_task": False, "pause": False}
 
     def _sigint(signum, frame):
@@ -506,6 +508,7 @@ def build_parser() -> argparse.ArgumentParser:
     subparsers = parser.add_subparsers(dest="command", help="Available commands")
 
     run_parser = subparsers.add_parser("run", help="Run an agent task (default)")
+    run_parser.add_argument("--debug-visual", action="store_true", help="打印视觉工具（screenshot/look/ground）的原始输出")
     run_parser.add_argument("task", nargs=argparse.REMAINDER, help="Task description")
 
     init_parser = subparsers.add_parser("init", help="Generate CONTROLLER.md for the current project")
@@ -531,6 +534,11 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="每轮都重置 agent 上下文（不跨轮保留对话记忆）",
     )
+    chat_parser.add_argument(
+        "--debug-visual",
+        action="store_true",
+        help="打印视觉工具（screenshot/look/ground）的原始输出",
+    )
 
     return parser
 
@@ -547,7 +555,12 @@ def main() -> int:
     set_confirmer(default_confirmer)
 
     if args.command == "chat":
-        asyncio.run(_run_chat(fresh=getattr(args, "fresh", False)))
+        asyncio.run(
+            _run_chat(
+                fresh=getattr(args, "fresh", False),
+                debug_visual=getattr(args, "debug_visual", False),
+            )
+        )
         return 0
 
     if args.command == "run":
@@ -555,7 +568,7 @@ def main() -> int:
         if not task.strip():
             run_parser.print_help()
             return 1
-        asyncio.run(_run(task))
+        asyncio.run(_run(task, debug_visual=getattr(args, "debug_visual", False)))
         return 0
 
     handler = getattr(args, "handler", None)
