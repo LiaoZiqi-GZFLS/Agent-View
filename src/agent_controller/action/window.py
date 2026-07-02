@@ -118,6 +118,10 @@ def get_own_hwnd() -> Optional[int]:
     Builds a PID set of the current process and its ancestors, then returns the
     first visible top-level window belonging to any of those PIDs. Falls back to
     the console window. Returns ``None`` on non-Windows or any error.
+
+    For modern terminal hosts (Windows Terminal, VS Code, ConEmu, etc.) the
+    Python process usually has no own top-level window; we therefore also match
+    visible windows whose title contains one of the known terminal keywords.
     """
     if sys.platform != "win32":
         return None
@@ -141,20 +145,38 @@ def get_own_hwnd() -> Optional[int]:
     except Exception:  # noqa: BLE001
         pass  # fall back to current PID only
 
+    # Known terminal host / shell title keywords. These are matched last after
+    # an exact PID hit, to avoid hiding unrelated windows.
+    TERMINAL_KEYWORDS = (
+        "python", "agent-controller", "agent_controller", "cli", "cmd", "powershell",
+        "pwsh", "Windows Terminal", "WindowsTerminal", "终端", "Console", "Anaconda",
+        "Miniconda", "Visual Studio Code", "Code", "ConEmu", "Cmder", "WezTerm",
+        "Alacritty", "Hyper", "Tabby", "Fluent Terminal",
+    )
+
     found: Optional[int] = None
+    fallback: Optional[int] = None
 
     def _enum(hwnd, _ctx):
-        nonlocal found
+        nonlocal found, fallback
         if found is not None:
             return True
         try:
-            if win32gui.IsWindowVisible(hwnd):
-                _tid, pid = win32process.GetWindowThreadProcessId(hwnd)
-                if pid in pids:
-                    found = hwnd
+            if not win32gui.IsWindowVisible(hwnd):
+                return True
+            title = win32gui.GetWindowText(hwnd)
+            _tid, pid = win32process.GetWindowThreadProcessId(hwnd)
+            if pid in pids:
+                found = hwnd
+                return False  # stop: exact PID match wins
+            # Fallback: same title keyword and no better candidate yet.
+            if fallback is None and title:
+                low = title.lower()
+                if any(kw.lower() in low for kw in TERMINAL_KEYWORDS):
+                    fallback = hwnd
         except Exception:  # noqa: BLE001
             pass
-        return True  # keep enumerating (some pywin32 builds stop on falsy)
+        return True
 
     try:
         win32gui.EnumWindows(_enum, None)
@@ -163,8 +185,10 @@ def get_own_hwnd() -> Optional[int]:
 
     if found is not None:
         return found
+    if fallback is not None:
+        return fallback
 
-    # Fall back to the console window if it belongs to one of our PIDs.
+    # Last resort: the console window if it belongs to one of our PIDs.
     try:
         get_console = getattr(win32gui, "GetConsoleWindow", None)
         if get_console is None:
@@ -210,8 +234,10 @@ def hidden_own_window() -> Iterator[None]:
         was_visible = bool(win32gui.IsWindowVisible(hwnd))
         if was_visible:
             win32gui.ShowWindow(hwnd, win32con.SW_HIDE)
-            # Poll briefly (up to ~200ms) until it reports hidden.
-            deadline = time.monotonic() + 0.2
+            # Poll briefly (up to ~500ms) until it reports hidden. Modern
+            # terminal hosts (Windows Terminal, VS Code) need extra time for
+            # the DWM/compositor to remove the window from the screenshot.
+            deadline = time.monotonic() + 0.5
             while time.monotonic() < deadline:
                 try:
                     if not win32gui.IsWindowVisible(hwnd):
@@ -219,6 +245,8 @@ def hidden_own_window() -> Iterator[None]:
                 except Exception:  # noqa: BLE001
                     break
                 time.sleep(0.01)
+            # Additional settle time for the compositor (best-effort).
+            time.sleep(0.05)
     except Exception:  # noqa: BLE001
         # Something went wrong before yielding; keep the context usable and skip
         # restore (we can't be sure the window state is what we recorded).
