@@ -6,7 +6,9 @@ deduplicated text representation the LLM can read.
 
 import concurrent.futures
 import logging
-from typing import Tuple
+from typing import Literal, Tuple, Optional
+
+Scope = Literal["screen", "window"]
 
 from agent_controller.action.retry import with_retry
 from agent_controller.config import settings
@@ -129,6 +131,54 @@ def _crop_box_physical(rect, scale, img_w, img_h):
     return (pl, pt, pr, pb)
 
 
+def _window_crop_physical(
+    window, img_size: Tuple[int, int]
+) -> Tuple[Optional[Tuple[int, int, int, int]], float]:
+    """Compute the physical-pixel crop box for the active window.
+
+    ``window`` is a ``WindowInfo`` with logical coordinates from pygetwindow.
+    ``img_size`` is ``(img_w, img_h)`` of the full-resolution screenshot.
+    Returns ``((left, top, right, bottom), scale)`` or ``(None, 1.0)`` when the
+    window is missing, untitled, or degenerate (e.g. minimized to ``-32000``).
+    """
+    if (
+        window is None
+        or not getattr(window, "title", "")
+        or not getattr(window, "rect", None)
+    ):
+        return None, 1.0
+    try:
+        from agent_controller.action.scaling import CoordinateScaler
+
+        scale = CoordinateScaler.detect().scale or 1.0
+    except Exception:  # noqa: BLE001 - scale detection is best-effort
+        scale = 1.0
+    img_w, img_h = img_size
+    box = _crop_box_physical(window.rect, scale, img_w, img_h)
+    if box is None:
+        return None, scale
+    return box, scale
+
+
+def _offset_bbox(bbox, offset):
+    """Add an (x, y) offset to a (left, top, width, height) box."""
+    x, y, w, h = bbox
+    ox, oy = offset
+    return (x + ox, y + oy, w, h)
+
+
+def _center_in_box(bbox, box):
+    """True when the center of ``bbox`` lies inside ``box``.
+
+    ``bbox`` is ``(left, top, width, height)``.
+    ``box`` is ``(left, top, right, bottom)``.
+    """
+    x, y, w, h = bbox
+    cx, cy = x + w / 2, y + h / 2
+    left, top, right, bottom = box
+    return left <= cx <= right and top <= cy <= bottom
+
+
 def _ocr_regions(ocr, image, window, inv=1.0):
     """Run OCR, cropping to the active window when configured and usable.
 
@@ -187,12 +237,18 @@ def _ocr_regions(ocr, image, window, inv=1.0):
     return offset
 
 
-def _build_screen_representation() -> ScreenRepresentation:
+def _build_screen_representation(scope: Scope = "screen") -> ScreenRepresentation:
     """Build the synchronous Layer 1 ScreenRepresentation.
 
     Pipeline: screenshot (with retry) -> element detection (configured backend)
     + OCR text regions -> IoU dedup -> ScreenRepresentation with active-window
     context.
+
+    ``scope='screen'`` captures the full primary monitor. ``scope='window'``
+    crops the capture to the active window, runs detection/OCR/QR on the crop,
+    offsets bboxes back to full-screen physical coordinates, and filters out
+    elements outside the window. Falls back to full screen when the foreground
+    window is missing or degenerate.
     """
     image = _capture_screen()
 
@@ -201,6 +257,21 @@ def _build_screen_representation() -> ScreenRepresentation:
     except Exception:  # noqa: BLE001 - window info is best-effort context
         window = None
 
+    crop_box = None
+    offset = (0, 0)
+    if scope == "window":
+        crop_box, _ = _window_crop_physical(window, image.size)
+        if crop_box is not None:
+            pl, pt, pr, pb = crop_box
+            image = image.crop(crop_box)
+            offset = (pl, pt)
+        else:
+            logger.warning(
+                "window scope requested but no usable foreground window; "
+                "falling back to full screen"
+            )
+            scope = "screen"
+
     work_image, inv = _prepare_work_image(image)
     detector = get_detector()
     ocr = get_ocr_engine()
@@ -208,9 +279,21 @@ def _build_screen_representation() -> ScreenRepresentation:
     det_image = _prepare_detector_image(work_image)
     visual_elements = detector.detect(det_image)
     for e in visual_elements:
-        e.bbox = scale_bbox(e.bbox, inv)
+        e.bbox = _offset_bbox(scale_bbox(e.bbox, inv), offset)
 
-    text_regions = _ocr_regions(ocr, work_image, window, inv)
+    # In window scope the image is already cropped; force full-image OCR so we
+    # do not double-crop. Bboxes come back in cropped-physical space and are
+    # offset back to full-screen physical coords.
+    ocr_window = None if scope == "window" else window
+    text_regions = _ocr_regions(ocr, work_image, ocr_window, inv)
+    text_regions = [
+        OCRResult(
+            text=r.text,
+            bbox=_offset_bbox(r.bbox, offset),
+            confidence=r.confidence,
+        )
+        for r in text_regions
+    ]
 
     all_elements = list(visual_elements)
     for region in text_regions:
@@ -232,7 +315,12 @@ def _build_screen_representation() -> ScreenRepresentation:
                 enumerate_window_controls,
             )
 
-            all_elements.extend(enumerate_window_controls())
+            uia_elements = enumerate_window_controls()
+            if crop_box is not None:
+                uia_elements = [
+                    e for e in uia_elements if _center_in_box(e.bbox, crop_box)
+                ]
+            all_elements.extend(uia_elements)
         except Exception:  # noqa: BLE001 - augmentation is best-effort
             pass
 
@@ -244,22 +332,36 @@ def _build_screen_representation() -> ScreenRepresentation:
 
             qr_elements = qrcode.detect_qrcodes(work_image)
             for e in qr_elements:
-                e.bbox = scale_bbox(e.bbox, inv)
+                e.bbox = _offset_bbox(scale_bbox(e.bbox, inv), offset)
+            if crop_box is not None:
+                qr_elements = [
+                    e for e in qr_elements if _center_in_box(e.bbox, crop_box)
+                ]
             all_elements.extend(qr_elements)
         except Exception:  # noqa: BLE001 - QR detection is best-effort
             pass
 
+    if crop_box is not None:
+        all_elements = [
+            e for e in all_elements if _center_in_box(e.bbox, crop_box)
+        ]
+
     deduped = deduplicate_elements(all_elements)
 
-    return ScreenRepresentation(deduped, window=window)
+    rep = ScreenRepresentation(deduped, window=window)
+    if crop_box is not None:
+        rep._scope_crop_box = crop_box
+    return rep
 
 
-def get_screen_representation() -> ScreenRepresentation:
+def get_screen_representation(scope: Scope = "screen") -> ScreenRepresentation:
     """Capture the screen and build a deduplicated ScreenRepresentation."""
-    return _build_screen_representation()
+    return _build_screen_representation(scope=scope)
 
 
-def get_screen_representation_async() -> Tuple[ScreenRepresentation, concurrent.futures.Future]:
+def get_screen_representation_async(
+    scope: Scope = "screen",
+) -> Tuple[ScreenRepresentation, concurrent.futures.Future]:
     """Return the Layer 1 representation now, plus a Layer 2 enhancement future.
 
     The synchronous ``ScreenRepresentation`` (Layer 1) is returned immediately so
@@ -273,7 +375,7 @@ def get_screen_representation_async() -> Tuple[ScreenRepresentation, concurrent.
     Layer 2 work is best-effort: any failure inside ``enhance_representation``
     degrades to the original markup.
     """
-    rep = _build_screen_representation()
+    rep = _build_screen_representation(scope=scope)
 
     if not settings.perception_async_enhance_enabled:
         future: concurrent.futures.Future = concurrent.futures.Future()
@@ -290,6 +392,9 @@ def get_screen_representation_async() -> Tuple[ScreenRepresentation, concurrent.
     # frame is cheap and runs off the hot path, so we skip the cap entirely.
     try:
         image = _capture_screen()
+        crop_box = getattr(rep, "_scope_crop_box", None)
+        if crop_box is not None and image is not None:
+            image = image.crop(crop_box)
     except Exception:  # noqa: BLE001 - Layer 2 image is best-effort
         image = None
 
@@ -310,9 +415,23 @@ def _enhance_to_representation(
     ``ScreenRepresentation`` from raw elements would re-id and drop those
     bindings, so we attach the enhanced list directly to a fresh representation.
     Best-effort: any failure returns the original Layer 1 ``rep`` untouched.
+
+    When the Layer 1 representation was built in ``window`` scope, ``image`` has
+    already been cropped to the same physical box and ``rep._scope_crop_box``
+    records it; enhanced bboxes are offset back to full-screen physical coords
+    and filtered to the window.
     """
     try:
         enhanced = enhance_representation(list(rep.marked), image)
+        crop_box = getattr(rep, "_scope_crop_box", None)
+        if crop_box is not None:
+            pl, pt, _, _ = crop_box
+            offset = (pl, pt)
+            for marked in enhanced:
+                marked.element.bbox = _offset_bbox(marked.element.bbox, offset)
+            enhanced = [
+                m for m in enhanced if _center_in_box(m.element.bbox, crop_box)
+            ]
         result = ScreenRepresentation([], window=rep.window)
         result.marked = enhanced
         for marked in enhanced:
@@ -326,9 +445,9 @@ def _enhance_to_representation(
         return rep
 
 
-def perceive_screen() -> str:
+def perceive_screen(scope: Scope = "screen") -> str:
     """Return the current screen as LLM-readable text markup."""
-    return get_screen_representation().to_markup()
+    return get_screen_representation(scope=scope).to_markup()
 
 
 def warmup_perception(on_stage=None) -> bool:

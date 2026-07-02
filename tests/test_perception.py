@@ -529,3 +529,198 @@ def test_resolve_device_cpu_forced(monkeypatch):
 
     monkeypatch.setattr(config.settings, "ocr_device", "cpu")
     assert PaddleOCREngine()._resolve_device() == "cpu"
+
+
+# --- window-scope screenshot (full-screen vs active-window) ---------------
+
+
+def _pin_scaler_scale_1(monkeypatch):
+    """Patch CoordinateScaler.detect() to return scale=1.0 for deterministic tests."""
+    import agent_controller.perception as perception
+    from agent_controller.action.scaling import CoordinateScaler
+
+    monkeypatch.setattr(
+        CoordinateScaler,
+        "detect",
+        classmethod(lambda cls: CoordinateScaler(scale=1.0)),
+    )
+    return perception
+
+
+def test_window_scope_crops_capture_and_offsets_bboxes(monkeypatch):
+    perception = _pin_scaler_scale_1(monkeypatch)
+    from agent_controller.perception import get_screen_representation
+
+    monkeypatch.setattr(perception.settings, "perception_preprocess_enabled", False)
+    monkeypatch.setattr(perception.settings, "perception_ocr_active_window_only", False)
+    monkeypatch.setattr(perception.settings, "perception_uia_controls", False)
+    monkeypatch.setattr(perception.settings, "perception_qrcode_enabled", False)
+
+    fake_screen = Image.new("RGB", (800, 600), color="white")
+
+    class _SizedDetector:
+        def __init__(self, bbox):
+            self.bbox = bbox
+            self.seen_size = None
+
+        def detect(self, image):
+            self.seen_size = image.size
+            return [UIElement(type="button", bbox=self.bbox, confidence=0.9, text="")]
+
+    # Window rect is logical; with scale=1.0 it becomes physical crop (100,100,500,400).
+    fake_window = _FakeWindow("Calc", (100, 100, 400, 300))
+    fake_detector = _SizedDetector(bbox=(10, 10, 50, 30))
+
+    monkeypatch.setattr(perception, "_capture_screen", lambda: fake_screen)
+    monkeypatch.setattr(perception, "get_active_window", lambda: fake_window)
+    monkeypatch.setattr(perception, "get_detector", lambda: fake_detector)
+    monkeypatch.setattr(
+        perception,
+        "get_ocr_engine",
+        lambda: type("E", (), {"recognize": lambda self, image: []})(),
+    )
+
+    rep = get_screen_representation(scope="window")
+
+    assert len(rep.marked) == 1
+    # Detector saw the cropped 400x300 image, not the full 800x600 screen.
+    assert fake_detector.seen_size == (400, 300)
+    # Bbox is offset back to full-screen physical coords.
+    assert rep.marked[0].element.bbox == (110, 110, 50, 30)
+
+
+def test_window_scope_falls_back_to_full_screen_for_degenerate_window(monkeypatch):
+    perception = _pin_scaler_scale_1(monkeypatch)
+    from agent_controller.perception import get_screen_representation
+
+    monkeypatch.setattr(perception.settings, "perception_preprocess_enabled", False)
+    monkeypatch.setattr(perception.settings, "perception_ocr_active_window_only", False)
+    monkeypatch.setattr(perception.settings, "perception_uia_controls", False)
+    monkeypatch.setattr(perception.settings, "perception_qrcode_enabled", False)
+
+    fake_screen = Image.new("RGB", (800, 600), color="white")
+
+    class _FullImageDetector:
+        seen_size = None
+
+        def detect(self, image):
+            _FullImageDetector.seen_size = image.size
+            return [UIElement(type="button", bbox=(0, 0, image.width, image.height), confidence=0.9, text="")]
+
+    fake_window = _FakeWindow("Minimized", (-32000, -32000, 160, 28))
+
+    monkeypatch.setattr(perception, "_capture_screen", lambda: fake_screen)
+    monkeypatch.setattr(perception, "get_active_window", lambda: fake_window)
+    monkeypatch.setattr(perception, "get_detector", lambda: _FullImageDetector())
+    monkeypatch.setattr(
+        perception,
+        "get_ocr_engine",
+        lambda: type("E", (), {"recognize": lambda self, image: []})(),
+    )
+
+    rep = get_screen_representation(scope="window")
+
+    assert len(rep.marked) == 1
+    # Degenerate window -> no crop, detector saw the full screen.
+    assert _FullImageDetector.seen_size == (800, 600)
+    assert rep.marked[0].element.bbox == (0, 0, 800, 600)
+
+
+def test_window_scope_filters_out_of_window_elements(monkeypatch):
+    perception = _pin_scaler_scale_1(monkeypatch)
+    from agent_controller.perception import get_screen_representation
+
+    monkeypatch.setattr(perception.settings, "perception_preprocess_enabled", False)
+    monkeypatch.setattr(perception.settings, "perception_ocr_active_window_only", False)
+    monkeypatch.setattr(perception.settings, "perception_uia_controls", False)
+    monkeypatch.setattr(perception.settings, "perception_qrcode_enabled", False)
+
+    fake_screen = Image.new("RGB", (800, 600), color="white")
+
+    class _TwoBoxDetector:
+        def detect(self, image):
+            return [
+                # Inside the crop (100,100,500,400): offset -> (110,110,50,30).
+                UIElement(type="button", bbox=(10, 10, 50, 30), confidence=0.9, text=""),
+                # Outside the crop: offset -> (600,110,50,30), center x=625 > 500.
+                UIElement(type="button", bbox=(500, 10, 50, 30), confidence=0.9, text=""),
+            ]
+
+    fake_window = _FakeWindow("Calc", (100, 100, 400, 300))
+
+    monkeypatch.setattr(perception, "_capture_screen", lambda: fake_screen)
+    monkeypatch.setattr(perception, "get_active_window", lambda: fake_window)
+    monkeypatch.setattr(perception, "get_detector", lambda: _TwoBoxDetector())
+    monkeypatch.setattr(
+        perception,
+        "get_ocr_engine",
+        lambda: type("E", (), {"recognize": lambda self, image: []})(),
+    )
+
+    rep = get_screen_representation(scope="window")
+
+    assert len(rep.marked) == 1
+    assert rep.marked[0].element.bbox == (110, 110, 50, 30)
+
+
+def test_screen_scope_is_unchanged_default(monkeypatch):
+    perception = _pin_scaler_scale_1(monkeypatch)
+    from agent_controller.perception import get_screen_representation
+
+    monkeypatch.setattr(perception.settings, "perception_preprocess_enabled", False)
+    monkeypatch.setattr(perception.settings, "perception_ocr_active_window_only", False)
+    monkeypatch.setattr(perception.settings, "perception_uia_controls", False)
+    monkeypatch.setattr(perception.settings, "perception_qrcode_enabled", False)
+
+    fake_screen = Image.new("RGB", (800, 600), color="white")
+
+    class _FullImageDetector:
+        def detect(self, image):
+            return [UIElement(type="button", bbox=(0, 0, image.width, image.height), confidence=0.9, text="")]
+
+    monkeypatch.setattr(perception, "_capture_screen", lambda: fake_screen)
+    monkeypatch.setattr(perception, "get_active_window", lambda: _FakeWindow("Calc", (100, 100, 400, 300)))
+    monkeypatch.setattr(perception, "get_detector", lambda: _FullImageDetector())
+    monkeypatch.setattr(
+        perception,
+        "get_ocr_engine",
+        lambda: type("E", (), {"recognize": lambda self, image: []})(),
+    )
+
+    # Default call and explicit screen scope must both see the full image.
+    rep_default = get_screen_representation()
+    rep_explicit = get_screen_representation(scope="screen")
+
+    assert rep_default.marked[0].element.bbox == (0, 0, 800, 600)
+    assert rep_explicit.marked[0].element.bbox == (0, 0, 800, 600)
+
+
+def test_window_scope_ocr_offsets(monkeypatch):
+    perception = _pin_scaler_scale_1(monkeypatch)
+    from agent_controller.perception import get_screen_representation
+
+    monkeypatch.setattr(perception.settings, "perception_preprocess_enabled", False)
+    monkeypatch.setattr(perception.settings, "perception_ocr_active_window_only", False)
+    monkeypatch.setattr(perception.settings, "perception_uia_controls", False)
+    monkeypatch.setattr(perception.settings, "perception_qrcode_enabled", False)
+
+    fake_screen = Image.new("RGB", (800, 600), color="white")
+    fake_ocr = _RecordingOCR()
+
+    fake_window = _FakeWindow("Calc", (100, 100, 400, 300))
+
+    monkeypatch.setattr(perception, "_capture_screen", lambda: fake_screen)
+    monkeypatch.setattr(perception, "get_active_window", lambda: fake_window)
+    monkeypatch.setattr(
+        perception, "get_detector", lambda: type("D", (), {"detect": lambda self, image: []})()
+    )
+    monkeypatch.setattr(perception, "get_ocr_engine", lambda: fake_ocr)
+
+    rep = get_screen_representation(scope="window")
+
+    # OCR ran on the cropped 400x300 image.
+    assert fake_ocr.seen_size == (400, 300)
+    # (5,5,10,10) is offset by the crop origin (100,100).
+    assert len(rep.marked) == 1
+    assert rep.marked[0].element.bbox == (105, 105, 10, 10)
+    assert rep.marked[0].element.type == "text"
