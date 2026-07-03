@@ -1,0 +1,52 @@
+"""Utilities for locating service virtualenvs and executables."""
+import os
+import subprocess
+import sys
+from pathlib import Path
+from typing import Optional
+
+
+DEFAULT_SERVICE_ENVS_DIR = Path("services")
+
+
+def _is_windows() -> bool:
+    return sys.platform == "win32"
+
+
+def service_venv_dir(name: str, base_dir: Optional[Path] = None) -> Path:
+    base = base_dir or DEFAULT_SERVICE_ENVS_DIR
+    return Path(base) / f"env-{name}"
+
+
+def find_service_python(name: str, base_dir: Optional[Path] = None) -> Optional[str]:
+    """Return the Python interpreter for a service venv if it exists."""
+    venv = service_venv_dir(name, base_dir)
+    if _is_windows():
+        candidate = venv / "Scripts" / "python.exe"
+    else:
+        candidate = venv / "bin" / "python"
+    return str(candidate.resolve()) if candidate.exists() else None
+
+
+def ensure_service_venv(
+    name: str,
+    service_root: Path,
+    base_dir: Optional[Path] = None,
+    extras: str = "",
+) -> str:
+    """Create the service venv if missing and install the service package."""
+    venv = service_venv_dir(name, base_dir)
+    python = find_service_python(name, base_dir)
+    if python is not None:
+        return python
+
+    venv_python = str(venv / ("Scripts/python.exe" if _is_windows() else "bin/python"))
+    subprocess.run([sys.executable, "-m", "venv", str(venv)], check=True)
+
+    pip = str(venv / ("Scripts/pip.exe" if _is_windows() else "bin/pip"))
+    extras_str = f"[{extras}]" if extras else ""
+    subprocess.run(
+        [pip, "install", "-e", f"{service_root}{extras_str}"],
+        check=True,
+    )
+    return venv_python
