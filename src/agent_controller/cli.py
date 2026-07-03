@@ -72,6 +72,7 @@ from agent_controller.agent.tools import (
     ReadFileTool,
     ScrapeTool,
     ScrollTool,
+    ServiceStatusTool,
     ShellTool,
     ShortcutTool,
     SkillTool,
@@ -237,6 +238,7 @@ def create_agent() -> CodeAgent:
         InitTool(),
         CompactTool(),
         ContextTool(),
+        ServiceStatusTool(),
     ]
     if settings.input_tools_enabled:
         tools += [
