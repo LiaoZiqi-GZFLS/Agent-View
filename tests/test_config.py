@@ -34,7 +34,7 @@ def test_settings_dotenv_loading():
 
 
 def test_omniparser_defaults():
-    s = Settings()
+    s = Settings(_env_file=None)
     assert s.omniparser_weights_dir == "weights"
     assert s.omniparser_enable_caption is False
     assert s.omniparser_device == "auto"
