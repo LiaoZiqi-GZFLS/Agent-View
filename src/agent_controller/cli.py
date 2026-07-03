@@ -297,6 +297,9 @@ async def _startup(manager) -> CodeAgent:
         print("· 预热外围服务…")
         from agent_controller.services.registry import ServiceRegistry
 
+        # Ensure service client factories are registered before warmup.
+        import agent_controller.services.perception_ocr  # noqa: F401
+
         ServiceRegistry(manager).warmup()
         print("· 构建智能体…")
         agent = create_agent()
@@ -317,6 +320,9 @@ async def _startup(manager) -> CodeAgent:
         await manager.start()
         progress.update(task, advance=1, description="预热外围服务…")
         from agent_controller.services.registry import ServiceRegistry
+
+        # Ensure service client factories are registered before warmup.
+        import agent_controller.services.perception_ocr  # noqa: F401
 
         ServiceRegistry(manager).warmup()
         progress.update(task, advance=1, description="构建智能体…")

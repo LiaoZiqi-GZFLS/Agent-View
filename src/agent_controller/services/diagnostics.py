@@ -31,23 +31,6 @@ class ServiceStatus:
     dependencies: dict[str, bool] = field(default_factory=dict)
 
 
-def _check_mcp_service(name: str, registry: ServiceRegistry) -> tuple[Optional[bool], str]:
-    """Check whether an MCP service process is alive and responding."""
-    manager = registry._get_mcp_manager()
-    client = manager.get_client(name)
-    if client is None:
-        return False, "MCP client not connected"
-    try:
-        # McpClient exposes call_tool_sync; ping the service's health tool.
-        result = client.call_tool_sync("ocr_health", {})
-        content = result.get("content") or []
-        if content and "ok" in content[0].get("text", ""):
-            return True, "healthy"
-        return False, "unexpected health response"
-    except Exception as exc:  # noqa: BLE001
-        return False, f"health check failed: {exc}"
-
-
 def _check_http_service(url: str, timeout: float) -> tuple[Optional[bool], str]:
     """Check whether an HTTP service endpoint responds."""
     try:
@@ -70,7 +53,9 @@ def _check_dependencies(dependencies: list[str]) -> dict[str, bool]:
     return result
 
 
-def diagnose_service(name: str, registry: Optional[ServiceRegistry] = None) -> ServiceStatus:
+def diagnose_service(
+    name: str, registry: Optional[ServiceRegistry] = None
+) -> ServiceStatus:
     """Return a ``ServiceStatus`` for a single service."""
     enabled = getattr(settings, f"services_{name}_enabled", False)
     mode = getattr(settings, f"services_{name}_mode", "mcp")
@@ -96,13 +81,17 @@ def diagnose_service(name: str, registry: Optional[ServiceRegistry] = None) -> S
     resolved_python = python or find_service_python(name)
     status.python = resolved_python or python
 
-    if mode == "mcp":
-        reachable, message = _check_mcp_service(name, registry)
+    health_checker = ServiceRegistry.get_health_checker(name)
+    if health_checker is not None:
+        reachable, message = health_checker(registry, name)
     elif mode == "http":
         timeout = float(getattr(settings, f"services_{name}_timeout", 30))
         reachable, message = _check_http_service(url, timeout)
     else:
-        reachable, message = False, f"unknown mode: {mode}"
+        reachable, message = (
+            None,
+            "no health checker registered for this service",
+        )
 
     status.reachable = reachable
     status.message = message
@@ -116,10 +105,11 @@ def diagnose_service(name: str, registry: Optional[ServiceRegistry] = None) -> S
     return status
 
 
-def diagnose_all_services(registry: Optional[ServiceRegistry] = None) -> list[ServiceStatus]:
-    """Diagnose all known services."""
-    known = ("perception_ocr",)
-    return [diagnose_service(name, registry) for name in known]
+def diagnose_all_services(
+    registry: Optional[ServiceRegistry] = None,
+) -> list[ServiceStatus]:
+    """Diagnose all registered services."""
+    return [diagnose_service(name, registry) for name in ServiceRegistry.registered_services()]
 
 
 def _is_service_process_running(name: str) -> tuple[Optional[bool], str]:
@@ -128,14 +118,16 @@ def _is_service_process_running(name: str) -> tuple[Optional[bool], str]:
     Returns ``(None, ...)`` when the information cannot be determined.
     """
     try:
-        result = subprocess.run(
-            ["pgrep", "-f", f"{name}_server"],
-            capture_output=True,
-            text=True,
-            timeout=2,
-        )
-        if result.returncode == 0:
-            return True, "process found"
+        import psutil
+
+        marker = f"{name}_server"
+        for proc in psutil.process_iter(["pid", "name", "cmdline"]):
+            try:
+                cmdline = proc.info.get("cmdline") or []
+                if marker in " ".join(cmdline):
+                    return True, f"process {proc.info['pid']} found"
+            except (psutil.NoSuchProcess, psutil.AccessDenied):
+                continue
         return False, "process not found"
     except Exception as exc:  # noqa: BLE001
         return None, f"could not probe process: {exc}"

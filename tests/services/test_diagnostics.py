@@ -6,12 +6,18 @@ from agent_controller.services.diagnostics import (
     ServiceStatus,
     _check_dependencies,
     _check_http_service,
-    _check_mcp_service,
     diagnose_all_services,
     diagnose_service,
     format_status,
 )
 from agent_controller.services.registry import ServiceRegistry
+
+
+def _ocr_health_checker(registry, name):
+    """Return the registered perception_ocr health checker."""
+    checker = ServiceRegistry.get_health_checker(name)
+    assert checker is not None
+    return checker(registry, name)
 
 
 def test_check_mcp_service_healthy():
@@ -22,7 +28,7 @@ def test_check_mcp_service_healthy():
     manager = MagicMock()
     manager.get_client.return_value = mcp_client
     registry = ServiceRegistry(mcp_manager=manager)
-    reachable, message = _check_mcp_service("perception_ocr", registry)
+    reachable, message = _ocr_health_checker(registry, "perception_ocr")
     assert reachable is True
     assert "healthy" in message
 
@@ -31,7 +37,7 @@ def test_check_mcp_service_not_running():
     manager = MagicMock()
     manager.get_client.return_value = None
     registry = ServiceRegistry(mcp_manager=manager)
-    reachable, message = _check_mcp_service("perception_ocr", registry)
+    reachable, message = _ocr_health_checker(registry, "perception_ocr")
     assert reachable is False
     assert "not connected" in message
 
@@ -91,7 +97,7 @@ def test_diagnose_service_mcp_unhealthy():
     assert status.reachable is False
 
 
-def test_diagnose_all_services_returns_known_services():
+def test_diagnose_all_services_returns_registered_services():
     statuses = diagnose_all_services()
     assert [s.name for s in statuses] == ["perception_ocr"]
 

@@ -1,13 +1,16 @@
 """Client used by Agent Kernel to call the perception_ocr service."""
 import base64
 import io
-import json
 from abc import ABC, abstractmethod
 from typing import Optional
 
 import httpx
 from PIL import Image
 
+from agent_controller.mcp.utils import (
+    McpBackendError,
+    parse_json_response,
+)
 from agent_controller.services.perception_ocr.schema import (
     OcrRecognizeRequest,
     OcrRecognizeResponse,
@@ -46,10 +49,10 @@ class McpOcrClient(BaseOcrClient):
         b64 = base64.b64encode(buf.getvalue()).decode("ascii")
         req = OcrRecognizeRequest(image=b64, backend=backend, device=device, lang=lang)
         result = self._mcp.call_tool_sync("ocr_recognize", req.model_dump())
-        content = result.get("content") or []
-        if not content:
-            raise OcrServiceError("empty response from perception_ocr MCP service")
-        data = json.loads(content[0]["text"])
+        try:
+            data = parse_json_response(result)
+        except McpBackendError as exc:
+            raise OcrServiceError(str(exc)) from exc
         return OcrRecognizeResponse(**{"results": data})
 
 
