@@ -85,6 +85,7 @@ from agent_controller.agent.tools import (
 from agent_controller.agent.confirm import default_confirmer, set_confirmer
 from agent_controller.config import settings
 from agent_controller.memory.runner import run_task
+from agent_controller.mcp import get_mcp_manager, set_mcp_manager
 from agent_controller.mcp.manager import McpManager
 
 
@@ -186,17 +187,27 @@ _mcp_manager: Optional[McpManager] = None
 
 
 def get_mcp_manager() -> McpManager:
-    """Return the global MCP manager, creating it on first call."""
-    global _mcp_manager
-    if _mcp_manager is None:
-        _mcp_manager = McpManager()
-    return _mcp_manager
+    """Return the global MCP manager, creating it on first call.
+
+    .. deprecated::
+        Import from ``agent_controller.mcp`` instead; this re-export is kept for
+        backward compatibility.
+    """
+    from agent_controller.mcp import get_mcp_manager as _upstream
+
+    return _upstream()
 
 
 def set_mcp_manager(manager: McpManager) -> None:
-    """Replace the global MCP manager (useful for tests / alternate hosts)."""
-    global _mcp_manager
-    _mcp_manager = manager
+    """Replace the global MCP manager (useful for tests / alternate hosts).
+
+    .. deprecated::
+        Import from ``agent_controller.mcp`` instead; this re-export is kept for
+        backward compatibility.
+    """
+    from agent_controller.mcp import set_mcp_manager as _upstream
+
+    _upstream(manager)
 
 
 def create_agent() -> CodeAgent:

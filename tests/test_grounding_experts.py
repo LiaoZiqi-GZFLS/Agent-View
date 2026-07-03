@@ -379,10 +379,11 @@ def test_default_experts_orders_uitars_before_vision_llm():
 
 
 def test_uitars_settings_defaults():
-    from agent_controller.config import settings
+    from agent_controller.config import Settings
 
-    assert settings.grounding_uitars_enabled is False
-    assert settings.grounding_uitars_model == ""
-    assert settings.grounding_uitars_coord_space == "normalized_1000"
-    assert settings.grounding_uitars_confidence == 0.85
-    assert settings.grounding_uitars_applicability == 0.2
+    s = Settings(_env_file=None)
+    assert s.grounding_uitars_enabled is False
+    assert s.grounding_uitars_model == ""
+    assert s.grounding_uitars_coord_space == "normalized_1000"
+    assert s.grounding_uitars_confidence == 0.85
+    assert s.grounding_uitars_applicability == 0.2

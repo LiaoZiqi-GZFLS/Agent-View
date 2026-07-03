@@ -78,7 +78,7 @@ def get_mcp_client(name: str) -> Optional[McpClient]:
     """
     try:
         # pylint: disable=import-outside-toplevel
-        from agent_controller.cli import get_mcp_manager
+        from agent_controller.mcp import get_mcp_manager
 
         manager = get_mcp_manager()
         return manager.get_client(name)

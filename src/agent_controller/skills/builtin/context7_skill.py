@@ -6,7 +6,7 @@ from agent_controller.skills.base import Skill, SkillResult
 
 def get_mcp_manager():
     """Imported lazily to avoid circular import; actual manager is created in cli.py."""
-    from agent_controller.cli import get_mcp_manager as _get
+    from agent_controller.mcp import get_mcp_manager as _get
 
     return _get()
 

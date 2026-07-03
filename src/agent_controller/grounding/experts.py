@@ -207,7 +207,7 @@ _FIND_JS = (
 def _default_playwright_client():
     """Fetch the live Playwright MCP client, or None if unavailable."""
     try:
-        from agent_controller.cli import get_mcp_manager
+        from agent_controller.mcp import get_mcp_manager
 
         return get_mcp_manager().get_client("playwright")
     except Exception:  # noqa: BLE001 - MCP is optional
