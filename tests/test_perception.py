@@ -294,6 +294,52 @@ def test_paddle_gpu_failure_not_silent(monkeypatch, tmp_path):
     assert "simulated GPU init failure" in str(exc_info.value)
 
 
+def test_deduplicate_attaches_icon_labels():
+    """A text region directly below an icon becomes the icon's text label
+    instead of being dropped during deduplication."""
+    from agent_controller.perception.merge import deduplicate_elements
+    from agent_controller.perception.detector import UIElement
+
+    icon = UIElement(type="icon", bbox=(100, 100, 32, 32), confidence=0.9, text="")
+    label = UIElement(
+        type="text", bbox=(96, 138, 40, 14), confidence=0.85, text="Recycle Bin"
+    )
+    # An unrelated text far away should stay independent.
+    other = UIElement(
+        type="text", bbox=(500, 500, 60, 14), confidence=0.85, text="Far away"
+    )
+
+    result = deduplicate_elements([icon, label, other])
+
+    # The icon should absorb the label.
+    icon_result = next(e for e in result if e.type == "icon")
+    assert icon_result.text == "Recycle Bin"
+    # The standalone label should be dropped (not present as its own element).
+    assert not any(e.type == "text" and e.text == "Recycle Bin" for e in result)
+    # The far-away text remains.
+    assert any(e.text == "Far away" for e in result)
+
+
+def test_deduplicate_does_not_attach_misaligned_text():
+    """Text that is too far horizontally or vertically from an icon should not
+    be attached."""
+    from agent_controller.perception.merge import deduplicate_elements
+    from agent_controller.perception.detector import UIElement
+
+    icon = UIElement(type="icon", bbox=(100, 100, 32, 32), confidence=0.9, text="")
+    too_far_h = UIElement(
+        type="text", bbox=(300, 138, 40, 14), confidence=0.85, text="Wrong"
+    )
+    too_far_v = UIElement(
+        type="text", bbox=(116, 300, 40, 14), confidence=0.85, text="Below"
+    )
+
+    result = deduplicate_elements([icon, too_far_h, too_far_v])
+
+    icon_result = next(e for e in result if e.type == "icon")
+    assert icon_result.text == ""
+
+
 # --- auto backend resolution -----------------------------------------------
 
 

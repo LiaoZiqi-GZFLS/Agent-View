@@ -1416,6 +1416,38 @@ class ScrapeTool(Tool):
             return f"Error: {e}"
 
 
+class ServiceStatusTool(Tool):
+    name = "service_status"
+    description = (
+        "诊断外围服务状态。返回每个服务的启用状态、模式（mcp/http）、是否可达、"
+        "以及依赖包是否安装。用于排查 OCR/检测/视觉等服务为什么不可用。"
+    )
+    inputs = {
+        "service": {
+            "type": "string",
+            "description": "服务名（如 perception_ocr），留空则检查全部已知服务",
+            "nullable": True,
+        }
+    }
+    output_type = "string"
+
+    def forward(self, service: str = "") -> str:
+        try:
+            from agent_controller.services.diagnostics import (
+                diagnose_all_services,
+                diagnose_service,
+                format_status,
+            )
+
+            if service:
+                statuses = [diagnose_service(service)]
+            else:
+                statuses = diagnose_all_services()
+            return "\n".join(format_status(s) for s in statuses)
+        except Exception as e:  # noqa: BLE001
+            return f"Error: {e}"
+
+
 class PowerShellTool(Tool):
     name = "powershell"
     description = (
