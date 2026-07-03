@@ -281,6 +281,10 @@ async def _startup(manager) -> CodeAgent:
     except Exception:  # noqa: BLE001 - rich is a smolagents dep; degrade if absent
         print("· 启动 MCP 服务…")
         await manager.start()
+        print("· 预热外围服务…")
+        from agent_controller.services.registry import ServiceRegistry
+
+        ServiceRegistry(manager).warmup()
         print("· 构建智能体…")
         agent = create_agent()
         print("· 加载感知模型（首次较慢，请稍候）…")
@@ -296,8 +300,12 @@ async def _startup(manager) -> CodeAgent:
         TimeElapsedColumn(),
         transient=True,
     ) as progress:
-        task = progress.add_task("启动 MCP 服务…", total=4)
+        task = progress.add_task("启动 MCP 服务…", total=5)
         await manager.start()
+        progress.update(task, advance=1, description="预热外围服务…")
+        from agent_controller.services.registry import ServiceRegistry
+
+        ServiceRegistry(manager).warmup()
         progress.update(task, advance=1, description="构建智能体…")
         agent = create_agent()
         progress.update(task, advance=1, description="加载感知模型（首次较慢）…")
@@ -310,7 +318,7 @@ async def _startup(manager) -> CodeAgent:
             progress.update(task, description=f"{label}…")
 
         warmup_perception(on_stage=on_stage)
-        progress.update(task, completed=4, description="就绪")
+        progress.update(task, completed=5, description="就绪")
     print("✓ 就绪")
     return agent
 
