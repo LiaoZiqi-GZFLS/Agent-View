@@ -30,11 +30,18 @@ def find_service_python(name: str, base_dir: Optional[Path] = None) -> Optional[
 
 def ensure_service_venv(
     name: str,
-    service_root: Path,
+    service_root: Optional[Path] = None,
     base_dir: Optional[Path] = None,
     extras: str = "",
+    project_root: Optional[Path] = None,
 ) -> str:
-    """Create the service venv if missing and install the service package."""
+    """Create the service venv if missing and install the service dependencies.
+
+    Services are implemented inside ``agent_controller.services.<name>`` but may
+    be installed into an isolated venv. By default we install the editable
+    ``agent-controller`` package with the appropriate OCR extras so the service
+    module is available without duplicating packaging metadata.
+    """
     venv = service_venv_dir(name, base_dir)
     python = find_service_python(name, base_dir)
     if python is not None:
@@ -45,8 +52,15 @@ def ensure_service_venv(
 
     pip = str(venv / ("Scripts/pip.exe" if _is_windows() else "bin/pip"))
     extras_str = f"[{extras}]" if extras else ""
+
+    if project_root is None:
+        # Default: repository root is three levels above this file
+        # (src/agent_controller/services/utils.py -> repo root).
+        project_root = Path(__file__).resolve().parents[3]
+    install_target = str(project_root.resolve())
+
     subprocess.run(
-        [pip, "install", "-e", f"{service_root}{extras_str}"],
+        [pip, "install", "-e", f"{install_target}{extras_str}"],
         check=True,
     )
     return venv_python
