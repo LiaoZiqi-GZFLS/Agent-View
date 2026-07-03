@@ -5,6 +5,11 @@ from typing import Optional
 
 from PIL import Image
 
+from agent_controller.services.perception_ocr.backends import (
+    EasyOCREngine,
+    PaddleOCREngine,
+    TesseractEngine,
+)
 from agent_controller.services.perception_ocr.schema import (
     OcrBackendsResponse,
     OcrRecognizeRequest,
@@ -26,7 +31,7 @@ def _decode_image(image_b64: str) -> Image.Image:
 
 def _get_engine(backend: str, device: str, lang: str):
     # Keep the import lazy so the service module loads without torch/paddle.
-    from agent_controller.perception.ocr import (
+    from agent_controller.services.perception_ocr.backends import (
         EasyOCREngine,
         PaddleOCREngine,
         TesseractEngine,
