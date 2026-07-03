@@ -41,6 +41,25 @@ class Settings(BaseSettings):
     vision_api_key: str | None = None
     vision_base_url: str = ""
 
+    # Local vision model self-hosting (vision_status / vision_serve skills)
+    vision_serve_bin: str = ""                       # VISION_SERVE_BIN
+    vision_serve_ngl: int = 99                       # VISION_SERVE_NGL
+    vision_serve_ctx: int = 4096                     # VISION_SERVE_CTX
+    vision_serve_host: str = "127.0.0.1"             # VISION_SERVE_HOST
+    vision_serve_extra_args: str = "--jinja"         # VISION_SERVE_EXTRA_ARGS
+    vision_serve_config_path: str = "memory/vision_servers.json"  # VISION_SERVE_CONFIG_PATH
+    vision_serve_timeout: int = 300                  # VISION_SERVE_TIMEOUT
+
+    # look backend (Kimi-VL / multimodal fallback) -> drives VISION_BASE_URL
+    vision_look_model_path: str = ""                 # VISION_LOOK_MODEL_PATH
+    vision_look_mmproj_path: str = ""                # VISION_LOOK_MMPROJ_PATH
+    vision_look_port: int = 8001                     # VISION_LOOK_PORT
+
+    # grounding backend (UI-TARS) -> drives GROUNDING_UITARS_BASE_URL
+    vision_grounding_model_path: str = ""            # VISION_GROUNDING_MODEL_PATH
+    vision_grounding_mmproj_path: str = ""           # VISION_GROUNDING_MMPROJ_PATH
+    vision_grounding_port: int = 8000                # VISION_GROUNDING_PORT
+
 
     # Detection
     detector_backend: Literal["mock", "opencv", "omniparser"] = "opencv"
@@ -70,7 +89,7 @@ class Settings(BaseSettings):
     # PaddleOCR. Explicit "paddleocr"/"easyocr"/"tesseract" bypasses
     # auto-detection. "tesseract" is a pure-CPU lightweight fallback (chi_sim+eng)
     # that requires pytesseract + a system tesseract binary.
-    ocr_backend: Literal["auto", "paddleocr", "easyocr", "tesseract"] = "auto"
+    ocr_backend: Literal["auto", "paddleocr", "easyocr", "tesseract", "mcp"] = "auto"
 
     # OCR device for PaddleOCR: "auto" uses GPU when a CUDA-enabled paddle build
     # is present (else CPU), "gpu" forces GPU, "cpu" forces CPU. Best-effort —
@@ -233,6 +252,27 @@ class Settings(BaseSettings):
     firecrawl_api_key: str = ""
     firecrawl_api_url: str = ""
     mcp_duckduckgo_enabled: bool = True
+
+    # Perception MCP servers (optional; off by default so existing local backends
+    # remain unchanged). Each server runs in its own stdio subprocess to keep
+    # heavy OCR/detector/vision dependencies out of the main agent process.
+    #
+    # DEPRECATED: prefer SERVICES_PERCEPTION_OCR_* below. These flags are kept
+    # for backward compatibility and are honored if the services flags are off.
+    mcp_perception_ocr_enabled: bool = False
+    mcp_perception_detect_enabled: bool = False
+    mcp_vision_enabled: bool = False
+
+    # Services configuration (microservices architecture).
+    # Each peripheral service can run in-process (default/legacy), via local MCP
+    # stdio, or via remote HTTP. Mode is "mcp" or "http". When mode=mcp and
+    # services_<name>_python is empty, the launcher looks for a pre-built venv at
+    # services/env-<name>/ and falls back to the current interpreter.
+    services_perception_ocr_enabled: bool = False
+    services_perception_ocr_mode: Literal["mcp", "http"] = "mcp"
+    services_perception_ocr_url: str = ""
+    services_perception_ocr_python: str = ""
+    services_perception_ocr_timeout: int = 120
 
     # Open-WebSearch MCP server (external, npx/Node). Keyless multi-engine web
     # search (bing/baidu/brave/exa/duckduckgo/csdn/juejin/startpage/sogou).

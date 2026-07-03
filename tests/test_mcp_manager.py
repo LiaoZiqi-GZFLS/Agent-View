@@ -15,6 +15,14 @@ def _fake_settings(**overrides):
         "mcp_duckduckgo_enabled": False,
         "mcp_firecrawl_enabled": False,
         "mcp_open_websearch_enabled": False,
+        "mcp_perception_ocr_enabled": False,
+        "mcp_perception_detect_enabled": False,
+        "mcp_vision_enabled": False,
+        "services_perception_ocr_enabled": False,
+        "services_perception_ocr_mode": "mcp",
+        "services_perception_ocr_url": "",
+        "services_perception_ocr_python": "",
+        "services_perception_ocr_timeout": 120,
         "open_websearch_default_engine": "bing",
         "open_websearch_allowed_engines": "",
         "open_websearch_use_proxy": False,
@@ -97,8 +105,84 @@ async def test_manager_starts_duckduckgo_client(monkeypatch):
     cmd = mock_client.connect.await_args.args[0]
     assert cmd[-1].endswith("duckduckgo_server")
     assert "open_websearch" not in manager._servers
+    assert "perception_ocr" not in manager._servers
     await manager.stop()
     mock_client.close.assert_called_once()
+
+
+@pytest.mark.asyncio
+async def test_manager_starts_perception_ocr_client(monkeypatch):
+    manager = McpManager()
+    mock_client = AsyncMock()
+    mock_client.connect = AsyncMock()
+    mock_client.close = AsyncMock()
+    monkeypatch.setattr(
+        "agent_controller.mcp.manager.settings",
+        _fake_settings(mcp_perception_ocr_enabled=True),
+    )
+    with patch("agent_controller.mcp.manager.McpClient", return_value=mock_client):
+        await manager.start()
+    assert "perception_ocr" in manager._servers
+    cmd = mock_client.connect.await_args.args[0]
+    assert cmd[-1].endswith("perception_ocr_server")
+    await manager.stop()
+    mock_client.close.assert_called_once()
+
+
+@pytest.mark.asyncio
+async def test_manager_starts_perception_ocr_client_via_services_config(monkeypatch):
+    manager = McpManager()
+    mock_client = AsyncMock()
+    mock_client.connect = AsyncMock()
+    mock_client.close = AsyncMock()
+    monkeypatch.setattr(
+        "agent_controller.mcp.manager.settings",
+        _fake_settings(services_perception_ocr_enabled=True),
+    )
+    with patch("agent_controller.mcp.manager.McpClient", return_value=mock_client):
+        await manager.start()
+    assert "perception_ocr" in manager._servers
+    cmd = mock_client.connect.await_args.args[0]
+    assert cmd[-1].endswith("perception_ocr_server")
+    await manager.stop()
+    mock_client.close.assert_called_once()
+
+
+@pytest.mark.asyncio
+async def test_manager_uses_configured_service_python(monkeypatch):
+    manager = McpManager()
+    mock_client = AsyncMock()
+    mock_client.connect = AsyncMock()
+    mock_client.close = AsyncMock()
+    monkeypatch.setattr(
+        "agent_controller.mcp.manager.settings",
+        _fake_settings(
+            services_perception_ocr_enabled=True,
+            services_perception_ocr_python="C:\\services\\env-ocr\\Scripts\\python.exe",
+        ),
+    )
+    with patch("agent_controller.mcp.manager.McpClient", return_value=mock_client):
+        await manager.start()
+    cmd = mock_client.connect.await_args.args[0]
+    assert cmd[0] == "C:\\services\\env-ocr\\Scripts\\python.exe"
+    await manager.stop()
+    mock_client.close.assert_called_once()
+
+
+@pytest.mark.asyncio
+async def test_manager_skips_perception_ocr_when_disabled(monkeypatch):
+    manager = McpManager()
+    mock_client = AsyncMock()
+    mock_client.connect = AsyncMock()
+    mock_client.close = AsyncMock()
+    monkeypatch.setattr(
+        "agent_controller.mcp.manager.settings",
+        _fake_settings(),
+    )
+    with patch("agent_controller.mcp.manager.McpClient", return_value=mock_client):
+        await manager.start()
+    assert "perception_ocr" not in manager._servers
+    await manager.stop()
 
 
 def test_open_websearch_config_defaults(monkeypatch):

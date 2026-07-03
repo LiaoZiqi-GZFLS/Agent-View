@@ -10,6 +10,13 @@ class ServiceUnavailableError(RuntimeError):
     pass
 
 
+def _default_mcp_manager():
+    """Return the global MCP manager, importing cli lazily to avoid cycles."""
+    from agent_controller.cli import get_mcp_manager
+
+    return get_mcp_manager()
+
+
 class ServiceRegistry:
     """Holds clients for enabled peripheral services.
 
@@ -19,6 +26,11 @@ class ServiceRegistry:
     def __init__(self, mcp_manager: Optional[Any] = None):
         self._mcp = mcp_manager
         self._clients: dict[str, Any] = {}
+
+    def _get_mcp_manager(self):
+        if self._mcp is None:
+            self._mcp = _default_mcp_manager()
+        return self._mcp
 
     def resolve_python_executable(self, name: str) -> Optional[str]:
         configured = getattr(settings, f"services_{name}_python", "")
@@ -36,9 +48,7 @@ class ServiceRegistry:
 
         mode = getattr(settings, f"services_{name}_mode", "mcp")
         if mode == "mcp":
-            if self._mcp is None:
-                raise ServiceUnavailableError(f"no MCP manager for service '{name}'")
-            mcp_client = self._mcp.get_client(name)
+            mcp_client = self._get_mcp_manager().get_client(name)
             if mcp_client is None:
                 raise ServiceUnavailableError(f"MCP service '{name}' is not running")
             client = create_ocr_client("mcp", mcp_client=mcp_client)
