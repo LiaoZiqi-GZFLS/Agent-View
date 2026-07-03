@@ -496,6 +496,18 @@ def _run_context(args: argparse.Namespace) -> int:
     return 0 if result.success else 1
 
 
+def _run_services(args: argparse.Namespace) -> int:
+    from agent_controller.services.diagnostics import (
+        diagnose_all_services,
+        format_status,
+    )
+
+    statuses = diagnose_all_services()
+    for status in statuses:
+        print(format_status(status))
+    return 0
+
+
 def _resolve_raw_args(raw_args: list[str], known_commands: set[str]) -> list[str]:
     """Map raw argv into a subcommand-prefixed form.
 
@@ -536,6 +548,9 @@ def build_parser() -> argparse.ArgumentParser:
     context_parser = subparsers.add_parser("context", help="Show current context usage")
     context_parser.set_defaults(handler=_run_context)
 
+    services_parser = subparsers.add_parser("services", help="Diagnose peripheral service status")
+    services_parser.set_defaults(handler=_run_services)
+
     chat_parser = subparsers.add_parser("chat", help="Start an interactive REPL session")
     chat_parser.add_argument(
         "--fresh",
@@ -555,7 +570,7 @@ def main() -> int:
     configure_stdio_utf8()
     parser = build_parser()
 
-    known_commands = {"run", "init", "compact", "context", "chat"}
+    known_commands = {"run", "init", "compact", "context", "services", "chat"}
     raw_args = _resolve_raw_args(sys.argv[1:], known_commands)
     args = parser.parse_args(raw_args)
 
