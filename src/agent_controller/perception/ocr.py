@@ -5,8 +5,6 @@ The actual engine implementations live in
 both the main process and the standalone ``perception_ocr`` service venv without
 creating a circular dependency.
 """
-import base64
-import io
 import logging
 from typing import List, Optional
 
@@ -248,4 +246,7 @@ __all__ = [
     "ServicesOcrEngine",
     "TesseractEngine",
     "get_ocr_engine",
+    "_PaddleWorkerClient",
+    "_bbox_from_polygon",
+    "_parse_paddle_results",
 ]

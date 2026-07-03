@@ -30,7 +30,7 @@ class OCRSubprocessError(RuntimeError):
 
 
 def _bbox_from_polygon(points):
-    """Convert a polygon (list of [x, y] points) to an AABB bounding box (x, y, w, h)."""
+    """Convert a polygon (list of [x, y] points) to an AABB bounding box."""
     xs = [int(p[0]) for p in points]
     ys = [int(p[1]) for p in points]
     x, y = min(xs), min(ys)
@@ -68,7 +68,9 @@ class EasyOCREngine(BaseOCREngine):
         results = []
         for bbox, text, conf in raw_results:
             x, y, w, h = _bbox_from_polygon(bbox)
-            results.append(OCRResult(text=text, bbox=(x, y, w, h), confidence=float(conf)))
+            results.append(
+                OCRResult(text=text, bbox=(x, y, w, h), confidence=float(conf))
+            )
         return results
 
 
@@ -152,7 +154,9 @@ def _parse_paddle_results(raw) -> List[OCRResult]:
 
         # 3.x: dict-like result object with parallel arrays.
         get = getattr(item, "get", None)
-        if callable(get) and (get("rec_texts") is not None or get("dt_polys") is not None):
+        if callable(get) and (
+            get("rec_texts") is not None or get("dt_polys") is not None
+        ):
             texts = _to_list(item.get("rec_texts")) or []
             scores = _to_list(item.get("rec_scores"))
             polys = _to_list(item.get("rec_polys"))
@@ -162,9 +166,17 @@ def _parse_paddle_results(raw) -> List[OCRResult]:
             for i in range(n):
                 poly = _to_list(polys[i])
                 x, y, w, h = _bbox_from_polygon(poly)
-                score = float(scores[i]) if scores is not None and i < len(scores) else 1.0
+                score = (
+                    float(scores[i])
+                    if scores is not None and i < len(scores)
+                    else 1.0
+                )
                 results.append(
-                    OCRResult(text=str(texts[i]), bbox=(x, y, w, h), confidence=score)
+                    OCRResult(
+                        text=str(texts[i]),
+                        bbox=(x, y, w, h),
+                        confidence=score,
+                    )
                 )
             continue
 
@@ -176,7 +188,11 @@ def _parse_paddle_results(raw) -> List[OCRResult]:
                 box, (text, score) = line
                 x, y, w, h = _bbox_from_polygon(box)
                 results.append(
-                    OCRResult(text=str(text), bbox=(x, y, w, h), confidence=float(score))
+                    OCRResult(
+                        text=str(text),
+                        bbox=(x, y, w, h),
+                        confidence=float(score),
+                    )
                 )
     return results
 
@@ -373,7 +389,8 @@ class _PaddleWorkerClient:
             )
         if response.get("type") != "ocr":
             raise OCRSubprocessError(
-                f"Unexpected response type from PaddleOCR worker: {response.get('type')!r}"
+                "Unexpected response type from PaddleOCR worker: "
+                f"{response.get('type')!r}"
             )
         results: List[OCRResult] = []
         for item in response.get("results", []) or []:

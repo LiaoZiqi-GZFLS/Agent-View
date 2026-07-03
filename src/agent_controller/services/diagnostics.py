@@ -1,7 +1,6 @@
 """Diagnostic helpers for peripheral services."""
 import importlib
 import logging
-import subprocess
 from dataclasses import dataclass, field
 from typing import Optional
 
@@ -109,7 +108,10 @@ def diagnose_all_services(
     registry: Optional[ServiceRegistry] = None,
 ) -> list[ServiceStatus]:
     """Diagnose all registered services."""
-    return [diagnose_service(name, registry) for name in ServiceRegistry.registered_services()]
+    return [
+        diagnose_service(name, registry)
+        for name in ServiceRegistry.registered_services()
+    ]
 
 
 def _is_service_process_running(name: str) -> tuple[Optional[bool], str]:

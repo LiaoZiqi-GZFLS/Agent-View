@@ -1,5 +1,4 @@
 """Utilities for locating service virtualenvs and executables."""
-import os
 import subprocess
 import sys
 from pathlib import Path

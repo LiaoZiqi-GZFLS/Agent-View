@@ -5,11 +5,6 @@ from typing import Optional
 
 from PIL import Image
 
-from agent_controller.services.perception_ocr.backends import (
-    EasyOCREngine,
-    PaddleOCREngine,
-    TesseractEngine,
-)
 from agent_controller.services.perception_ocr.schema import (
     OcrBackendsResponse,
     OcrRecognizeRequest,

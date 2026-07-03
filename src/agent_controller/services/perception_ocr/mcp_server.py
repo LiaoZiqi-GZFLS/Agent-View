@@ -99,7 +99,12 @@ async def call_tool(name: str, arguments: dict[str, Any]):
             text = json.dumps({"error": f"Unknown tool: {name}"}, ensure_ascii=False)
         return [TextContent(type="text", text=text)]
     except Exception as exc:  # noqa: BLE001
-        return [TextContent(type="text", text=json.dumps({"error": str(exc)}, ensure_ascii=False))]
+        return [
+            TextContent(
+                type="text",
+                text=json.dumps({"error": str(exc)}, ensure_ascii=False),
+            )
+        ]
 
 
 async def main():

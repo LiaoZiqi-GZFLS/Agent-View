@@ -2,7 +2,6 @@
 import base64
 import io
 from abc import ABC, abstractmethod
-from typing import Optional
 
 import httpx
 from PIL import Image

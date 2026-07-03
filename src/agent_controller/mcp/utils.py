@@ -13,7 +13,7 @@ from PIL import Image
 
 
 class McpBackendError(RuntimeError):
-    """Raised when an MCP backend is unreachable or returns a non-JSON/error response."""
+    """Raised when an MCP backend is unreachable or returns an error response."""
 
 
 def encode_image(image: Image.Image) -> str:
