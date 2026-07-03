@@ -104,6 +104,7 @@ python examples/calculator_example.py     # 与 CLI 相同流程的脚本版
 | `python -m agent_controller.cli init --overwrite` | 从零重新生成 `CONTROLLER.md`                             |
 | `python -m agent_controller.cli context`        | 查看当前上下文占用与已加载 Skill                           |
 | `python -m agent_controller.cli compact`        | 压缩当前会话轨迹以降低上下文增长                           |
+| `python -m agent_controller.cli services`       | 诊断外围服务状态（OCR、视觉后端等）                        |
 | `python -m agent_controller.mcp.host`           | 把 Agent-Controller 作为 MCP server 经 stdio 对外暴露      |
 | `pytest -q`                                        | 运行测试（缺权重的集成测试自动跳过）                       |
 
@@ -112,23 +113,25 @@ python examples/calculator_example.py     # 与 CLI 相同流程的脚本版
 - **Agent 框架**：[smolagents](https://github.com/huggingface/smolagents)（CodeAgent 模式）
 - **LLM 统一调用**：[litellm](https://docs.litellm.ai/)（参考 AIRI / xsai 的统一 provider 思路）
 - **截图**：mss + Pillow
-- **OCR**：`auto`（默认，依次探测 GPU PaddleOCR → CPU EasyOCR → Tesseract → CPU PaddleOCR，取首个可用）；也可用 `OCR_BACKEND` 显式指定 `paddleocr`（中文优，PaddleOCR 3.x API）、`easyocr` 或 `tesseract`（纯 CPU 轻量兜底，识别 `chi_sim+eng`，需另装 pytesseract 及系统 tesseract 二进制，缺失时 auto 自动跳过）
-- **多模态兜底**：通过 `VISION_MODEL` 配置的 `look` 工具，markup 不够用时由 LLM 主动调用，可描述图像或定位元素坐标
+- **OCR**：`auto`（默认，依次探测 services OCR → 旧 MCP OCR → GPU PaddleOCR → CPU EasyOCR → Tesseract → CPU PaddleOCR，取首个可用）；也可用 `OCR_BACKEND` 显式指定 `paddleocr`（中文优，PaddleOCR 3.x API）、`easyocr`、`tesseract`（纯 CPU 轻量兜底，识别 `chi_sim+eng`，需另装 pytesseract 及系统 tesseract 二进制，缺失时 auto 自动跳过）或 `mcp`。重型 OCR 可选地走 `perception_ocr` 服务（独立 venv / MCP / HTTP），由 `SERVICES_PERCEPTION_OCR_*` 控制。
+- **本地视觉增强（可选）：**
 
-**本地视觉增强（可选）：**
+  - **Kimi-VL 作为 `look` 后端** —— 无需改代码。把 `VISION_MODEL` / `VISION_BASE_URL` /
+    `VISION_API_KEY` 指向本地 Kimi-VL 的 OpenAI 兼容端点（vLLM/SGLang），`look` 工具
+    与通用视觉 grounding 即自动改用 Kimi-VL：
 
-- **Kimi-VL 作为 `look` 后端** —— 无需改代码。把 `VISION_MODEL` / `VISION_BASE_URL` /
-  `VISION_API_KEY` 指向本地 Kimi-VL 的 OpenAI 兼容端点（vLLM/SGLang），`look` 工具
-  与通用视觉 grounding 即自动改用 Kimi-VL：
+    ```
+    VISION_MODEL=openai/<kimi-vl-model>
+    VISION_BASE_URL=http://localhost:8000/v1
+    ```
+  - **UI-TARS-1.5 作为 grounding 专家** —— `GROUNDING_UITARS_ENABLED=true` 并配置
+    `GROUNDING_UITARS_MODEL` / `GROUNDING_UITARS_BASE_URL` 后，"自然语言目标 → 坐标"
+    的视觉 grounding 在升级相位优先走 UI-TARS（置信度高于通用 VisionLLM）。坐标空间默认
+    `[0,1000]` 归一化，可用 `GROUNDING_UITARS_COORD_SPACE` 切换。默认关闭。
+  - **本地 llama-server 自托管** —— `vision_serve` skill 可自动查找空闲端口、拉起 llama-server、
+    健康检查并把生效的 URL 写回运行时配置；`vision_status` skill 用于体检 look / grounding 后端。
+    配置项：`VISION_SERVE_BIN`、`VISION_LOOK_*`、`VISION_GROUNDING_*`。
 
-  ```
-  VISION_MODEL=openai/<kimi-vl-model>
-  VISION_BASE_URL=http://localhost:8000/v1
-  ```
-- **UI-TARS-1.5 作为 grounding 专家** —— `GROUNDING_UITARS_ENABLED=true` 并配置
-  `GROUNDING_UITARS_MODEL` / `GROUNDING_UITARS_BASE_URL` 后，"自然语言目标 → 坐标"
-  的视觉 grounding 在升级相位优先走 UI-TARS（置信度高于通用 VisionLLM）。坐标空间默认
-  `[0,1000]` 归一化，可用 `GROUNDING_UITARS_COORD_SPACE` 切换。默认关闭。
 - **元素检测**：OpenCV 启发式（默认，零模型依赖）/ OmniParser（可选，需本地模型）/ mock；通过 `DETECTOR_BACKEND` 切换
 - **执行**：pyautogui + pyperclip（点击前按显示器 DPI 做物理→逻辑坐标换算）
 
@@ -181,6 +184,14 @@ python examples/calculator_example.py     # 与 CLI 相同流程的脚本版
 | `MCP_DUCKDUCKGO_ENABLED`             | `true`                          | 内置 DuckDuckGo 搜索 MCP（自写 Python server，基于 `ddgs`，免 key） |
 | `MCP_FIRECRAWL_ENABLED`              | `false`                         | 内置 Firecrawl MCP（外部 npx，需 `FIRECRAWL_API_KEY` 或自托管 URL） |
 | `MCP_OPEN_WEBSEARCH_ENABLED`         | `false`                         | 内置 Open-WebSearch MCP（外部 npx，免 key 多引擎，需 Node/npx）    |
+| `SERVICES_PERCEPTION_OCR_ENABLED`    | `false`                         | OCR 服务化总开关；开启后走独立 venv/MCP/HTTP，服务不可达时自动回退本地 OCR |
+| `SERVICES_PERCEPTION_OCR_MODE`       | `mcp`                           | `mcp`（本地 stdio 子进程）或 `http`（远程端点）                    |
+| `SERVICES_PERCEPTION_OCR_URL`        | —                                | `http` 模式必填，如 `http://localhost:8001`                       |
+| `SERVICES_PERCEPTION_OCR_PYTHON`     | —                                | 服务 venv 的 Python 路径；留空自动查找 `services/env-perception_ocr` |
+| `SERVICES_PERCEPTION_OCR_TIMEOUT`    | `120`                           | 服务调用超时（秒）                                                 |
+| `VISION_SERVE_BIN`                   | —                                | llama-server 二进制路径（用于 `vision_serve` skill）              |
+| `VISION_LOOK_MODEL_PATH`             | —                                | look 后端 Kimi-VL 模型路径                                        |
+| `VISION_GROUNDING_MODEL_PATH`        | —                                | grounding 后端 UI-TARS 模型路径                                   |
 | `PERCEPTION_UIA_FULL_TREE`           | `false`                         | 注入完整 UIA 可交互树（纯 UIA 快速感知开关）                       |
 | `PERCEPTION_UIA_SCROLLABLE`          | `true`                          | 注入可滚动区域 + 当前滚动位置                                      |
 | `PERCEPTION_UIA_MAX_ITEMS`           | `0`                             | list/tree items 注入上限（0=不注入）                               |
@@ -252,7 +263,7 @@ HF_HUB_OFFLINE=1 .venv/Scripts/python -m agent_controller.cli "你的任务"
 
 权重就位后可跑集成测试验证真实推理：`pytest -m integration -q`。
 
-## 内置 MCP server
+## 内置 MCP server 与外围服务
 
 Agent-Controller 内置多个 MCP server，作为普通 Skill 暴露给 LLM，通过 `skill(name="<server>", args={...})` 调用：
 
@@ -264,6 +275,35 @@ Agent-Controller 内置多个 MCP server，作为普通 Skill 暴露给 LLM，�
 | `duckduckgo`   | 免 key 网页搜索 + 取正文                           | 开    | `MCP_DUCKDUCKGO_ENABLED`（`ddgs` 库）               |
 | `open_websearch` | 免 key 多引擎搜索（bing/baidu/brave… 大陆兜底）  | 关    | `MCP_OPEN_WEBSEARCH_ENABLED`（需 Node/npx）         |
 | `firecrawl`    | 网页抓取 / 搜索 / 抽取 / 爬取                      | 关    | `MCP_FIRECRAWL_ENABLED` + `FIRECRAWL_API_KEY`/URL   |
+| `perception_ocr` | 独立 OCR 服务（PaddleOCR/EasyOCR/Tesseract）     | 关    | `SERVICES_PERCEPTION_OCR_ENABLED` + 可选 `ocr-cpu`/`ocr-gpu` extras |
+
+### 服务化 OCR（perception_ocr，可选）
+
+把重型 OCR 依赖放到独立 venv / 进程 / 远程节点，主进程不可达时自动回退本地 OCR：
+
+```bash
+# 1. 创建独立 venv（首次）
+python scripts/bootstrap_service_envs.py --service perception_ocr
+
+# 2. 在 .env 中开启 MCP 模式
+SERVICES_PERCEPTION_OCR_ENABLED=true
+SERVICES_PERCEPTION_OCR_MODE=mcp
+# SERVICES_PERCEPTION_OCR_PYTHON=services/env-perception_ocr/Scripts/python.exe  # 可选
+
+# 或直接启动 MCP 子进程测试
+python -m agent_controller.services.perception_ocr.mcp_server
+
+# 远程 HTTP 模式
+SERVICES_PERCEPTION_OCR_ENABLED=true
+SERVICES_PERCEPTION_OCR_MODE=http
+SERVICES_PERCEPTION_OCR_URL=http://gpu-workstation:8001
+```
+
+HTTP 模式启动：
+
+```bash
+python -m uvicorn agent_controller.services.perception_ocr.http_server:app --port 8001
+```
 
 ## Web 搜索与联网
 
@@ -321,10 +361,13 @@ Skill 系统支持从 `.claude/skills/agent_controller/` 加载外部 Skill 入�
 - [X] 操作前后截图对比接入工具层（动作后向 LLM 报告是否生效，只报告不自动重试）
 - [X] 动作记忆层 v1（记录成功路径 + recall 工具顾问式召回；重放就绪，待下期）
 - [X] 动作记忆层 v2（语义召回：按任务相似度排序历史路径）
+- [X] 动作记忆层 v2（语义召回：按任务相似度排序历史路径）
 - [X] checkpoint 与状态恢复 v1（错误恢复 Level 4：安全点+重做阶段，顾问式）
 - [X] 代码能力与内置 Skill 系统（Python/Shell、文件、测试、skill 调用）
 - [X] Playwright/UIA MCP 内置 skill 与对外 MCP host
+- [X] 感知服务化 Phase 1：OCR 服务独立 venv/MCP/HTTP，服务诊断与状态工具
 - [ ] 跨平台执行层（macOS / Linux）
+- [ ] 感知服务化 Phase 2：检测 / Caption / Vision 服务化
 
 ## 打包与分发
 

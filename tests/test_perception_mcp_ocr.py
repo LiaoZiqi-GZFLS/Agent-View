@@ -83,14 +83,17 @@ def test_get_mcp_client_returns_client_when_manager_has_one():
     fake_client = MagicMock()
     fake_manager = MagicMock()
     fake_manager.get_client.return_value = fake_client
-    with patch("agent_controller.cli.get_mcp_manager", return_value=fake_manager):
+    with patch(
+        "agent_controller.mcp.get_mcp_manager",
+        return_value=fake_manager,
+    ):
         assert get_mcp_client("perception_ocr") is fake_client
 
 
 def test_get_mcp_client_returns_none_when_import_fails():
     with patch(
-        "agent_controller.cli.get_mcp_manager",
-        side_effect=ImportError("no cli"),
+        "agent_controller.mcp.get_mcp_manager",
+        side_effect=ImportError("no mcp"),
     ):
         assert get_mcp_client("perception_ocr") is None
 
