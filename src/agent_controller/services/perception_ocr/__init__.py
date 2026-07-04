@@ -1,8 +1,8 @@
 """Peripheral OCR service package.
 
 Provides both MCP and HTTP entry points, shared Pydantic schemas, the local
-backend engines, and the client used by the Agent Kernel.  Importing this
-package registers the service client factory with :class:`ServiceRegistry`.
+backend engines, and the client used by the Agent Kernel. Calling :func:`register`
+adds the service client factory to :class:`ServiceRegistry`.
 """
 from agent_controller.services.perception_ocr.client import (
     OcrServiceError,
@@ -14,6 +14,7 @@ from agent_controller.services.registry import ServiceRegistry
 __all__ = [
     "OcrServiceError",
     "create_ocr_client",
+    "register",
 ]
 
 
@@ -82,8 +83,12 @@ def _perception_ocr_health_check(
     return False, f"unknown mode: {mode}"
 
 
-ServiceRegistry.register(
-    "perception_ocr",
-    _create_perception_ocr_client,
-    _perception_ocr_health_check,
-)
+def register() -> None:
+    ServiceRegistry.register(
+        "perception_ocr",
+        _create_perception_ocr_client,
+        _perception_ocr_health_check,
+    )
+
+
+register()

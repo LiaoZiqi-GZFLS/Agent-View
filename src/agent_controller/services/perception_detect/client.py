@@ -1,0 +1,110 @@
+"""Client used by Agent Kernel to call the perception_detect service."""
+import base64
+import io
+from abc import ABC, abstractmethod
+
+import httpx
+from PIL import Image
+
+from agent_controller.mcp.utils import (
+    McpBackendError,
+    parse_json_response,
+)
+from agent_controller.services.perception_detect.schema import (
+    DetectRequest,
+    DetectResponse,
+)
+
+
+class DetectServiceError(RuntimeError):
+    pass
+
+
+class BaseDetectClient(ABC):
+    @abstractmethod
+    def detect(
+        self,
+        image: Image.Image,
+        backend: str = "omniparser",
+        device: str = "auto",
+        enable_caption: bool = False,
+        weights_dir: str = "weights",
+    ) -> DetectResponse:
+        ...
+
+
+class McpDetectClient(BaseDetectClient):
+    def __init__(self, mcp_client):
+        self._mcp = mcp_client
+
+    def detect(
+        self,
+        image: Image.Image,
+        backend: str = "omniparser",
+        device: str = "auto",
+        enable_caption: bool = False,
+        weights_dir: str = "weights",
+    ) -> DetectResponse:
+        buf = io.BytesIO()
+        image.save(buf, format="PNG")
+        b64 = base64.b64encode(buf.getvalue()).decode("ascii")
+        req = DetectRequest(
+            image=b64,
+            backend=backend,
+            device=device,
+            enable_caption=enable_caption,
+            weights_dir=weights_dir,
+        )
+        result = self._mcp.call_tool_sync("detect_icons", req.model_dump())
+        try:
+            data = parse_json_response(result)
+        except McpBackendError as exc:
+            raise DetectServiceError(str(exc)) from exc
+        return DetectResponse(**{"elements": data})
+
+
+class HttpDetectClient(BaseDetectClient):
+    def __init__(self, base_url: str, timeout: float = 30.0):
+        self._base = base_url.rstrip("/")
+        self._timeout = timeout
+
+    def detect(
+        self,
+        image: Image.Image,
+        backend: str = "omniparser",
+        device: str = "auto",
+        enable_caption: bool = False,
+        weights_dir: str = "weights",
+    ) -> DetectResponse:
+        buf = io.BytesIO()
+        image.save(buf, format="PNG")
+        b64 = base64.b64encode(buf.getvalue()).decode("ascii")
+        req = DetectRequest(
+            image=b64,
+            backend=backend,
+            device=device,
+            enable_caption=enable_caption,
+            weights_dir=weights_dir,
+        )
+        r = httpx.post(
+            f"{self._base}/detect",
+            json=req.model_dump(),
+            timeout=self._timeout,
+        )
+        r.raise_for_status()
+        return DetectResponse(**r.json())
+
+
+def create_client(
+    mode: str = "mcp",
+    mcp_client=None,
+    base_url: str = "",
+    timeout: float = 30.0,
+) -> BaseDetectClient:
+    if mode == "mcp":
+        if mcp_client is None:
+            raise DetectServiceError("mcp_client is required for mode=mcp")
+        return McpDetectClient(mcp_client)
+    if mode == "http":
+        return HttpDetectClient(base_url, timeout=timeout)
+    raise DetectServiceError(f"unknown mode: {mode}")
