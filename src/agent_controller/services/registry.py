@@ -7,7 +7,6 @@ registers a factory that knows how to build the concrete client for that service
 """
 from typing import Any, Callable, ClassVar, Optional
 
-from agent_controller.config import settings
 from agent_controller.services.utils import find_service_python
 
 
@@ -24,6 +23,17 @@ def _default_mcp_manager():
     from agent_controller.mcp import get_mcp_manager
 
     return get_mcp_manager()
+
+
+def _settings():
+    """Return the current settings object.
+
+    Importing at call time keeps the registry resilient to config module reloads
+    in tests and during hot-reload scenarios.
+    """
+    from agent_controller.config import settings
+
+    return settings
 
 
 class ServiceRegistry:
@@ -76,7 +86,7 @@ class ServiceRegistry:
         return self._mcp
 
     def resolve_python_executable(self, name: str) -> Optional[str]:
-        configured = getattr(settings, f"services_{name}_python", "")
+        configured = getattr(_settings(), f"services_{name}_python", "")
         if configured:
             return configured
         return find_service_python(name)
@@ -89,6 +99,7 @@ class ServiceRegistry:
         flags are honored when the corresponding ``services_<name>_enabled`` flag
         is false so existing configurations keep working.
         """
+        settings = _settings()
         services_enabled = getattr(settings, f"services_{name}_enabled", False)
         if services_enabled:
             return True
@@ -103,7 +114,7 @@ class ServiceRegistry:
         if not self.is_service_enabled(name):
             raise ServiceUnavailableError(f"service '{name}' is not enabled")
 
-        mode = getattr(settings, f"services_{name}_mode", "mcp")
+        mode = getattr(_settings(), f"services_{name}_mode", "mcp")
         factory = self._factories.get(name)
         if factory is None:
             raise ServiceUnavailableError(

@@ -11,7 +11,7 @@ register_builtin_services()
 
 
 def test_registry_disabled_service_raises():
-    with patch("agent_controller.services.registry.settings") as st:
+    with patch("agent_controller.config.settings") as st:
         st.services_perception_ocr_enabled = False
         reg = ServiceRegistry()
         with pytest.raises(ServiceUnavailableError):
@@ -19,7 +19,7 @@ def test_registry_disabled_service_raises():
 
 
 def test_registry_http_requires_url():
-    with patch("agent_controller.services.registry.settings") as st:
+    with patch("agent_controller.config.settings") as st:
         st.services_perception_ocr_enabled = True
         st.services_perception_ocr_mode = "http"
         st.services_perception_ocr_url = ""
@@ -32,7 +32,7 @@ def test_registry_http_requires_url():
 def test_registry_mcp_requires_running_client():
     mcp = MagicMock()
     mcp.get_client.return_value = None
-    with patch("agent_controller.services.registry.settings") as st:
+    with patch("agent_controller.config.settings") as st:
         st.services_perception_ocr_enabled = True
         st.services_perception_ocr_mode = "mcp"
         reg = ServiceRegistry(mcp_manager=mcp)
@@ -52,7 +52,7 @@ def test_registry_caches_client():
     }
     mcp = MagicMock()
     mcp.get_client.return_value = fake_mcp_client
-    with patch("agent_controller.services.registry.settings") as st:
+    with patch("agent_controller.config.settings") as st:
         st.services_perception_ocr_enabled = True
         st.services_perception_ocr_mode = "mcp"
         reg = ServiceRegistry(mcp_manager=mcp)

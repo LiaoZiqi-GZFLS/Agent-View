@@ -50,6 +50,7 @@ class BaseDetectClient(ABC):
         device: str = "auto",
         enable_caption: bool = False,
         weights_dir: str = "weights",
+        classify: bool = False,
     ) -> DetectResponse:
         ...
 
@@ -65,6 +66,7 @@ class McpDetectClient(BaseDetectClient):
         device: str = "auto",
         enable_caption: bool = False,
         weights_dir: str = "weights",
+        classify: bool = False,
     ) -> DetectResponse:
         buf = io.BytesIO()
         image.save(buf, format="PNG")
@@ -75,6 +77,7 @@ class McpDetectClient(BaseDetectClient):
             device=device,
             enable_caption=enable_caption,
             weights_dir=weights_dir,
+            classify=classify,
         )
         try:
             result = self._mcp.call_tool_sync("detect_icons", req.model_dump())
@@ -99,6 +102,7 @@ class HttpDetectClient(BaseDetectClient):
         device: str = "auto",
         enable_caption: bool = False,
         weights_dir: str = "weights",
+        classify: bool = False,
     ) -> DetectResponse:
         buf = io.BytesIO()
         image.save(buf, format="PNG")
@@ -109,6 +113,7 @@ class HttpDetectClient(BaseDetectClient):
             device=device,
             enable_caption=enable_caption,
             weights_dir=weights_dir,
+            classify=classify,
         )
         try:
             r = httpx.post(

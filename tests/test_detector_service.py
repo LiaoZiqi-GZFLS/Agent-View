@@ -157,3 +157,55 @@ def test_get_detector_default_off_returns_local_detector(
 
     detector = get_detector("mock")
     assert isinstance(detector, MockDetector)
+
+
+def test_service_detector_forwards_omniparser_settings(
+    monkeypatch, clear_detector_cache
+):
+    monkeypatch.setattr(config.settings, "services_perception_detect_enabled", True)
+    monkeypatch.setattr(config.settings, "mcp_perception_detect_enabled", False)
+    monkeypatch.setattr(config.settings, "omniparser_enable_caption", True)
+    monkeypatch.setattr(config.settings, "omniparser_weights_dir", "custom/weights")
+    monkeypatch.setattr(config.settings, "omniparser_device", "cuda")
+    monkeypatch.setattr(config.settings, "detector_opencv_classify", True)
+
+    fake_client = _fake_detect_client([])
+
+    def fake_get_client(self, name):
+        if name == "perception_detect":
+            return fake_client
+        raise RuntimeError(f"unexpected service {name}")
+
+    monkeypatch.setattr(ServiceRegistry, "get_client", fake_get_client)
+
+    detector = get_detector("omniparser")
+    assert isinstance(detector, ServiceDetector)
+
+    detector.detect(_white_image())
+    call_kwargs = fake_client.detect.call_args.kwargs
+    assert call_kwargs["backend"] == "omniparser"
+    assert call_kwargs["enable_caption"] is True
+    assert call_kwargs["weights_dir"] == "custom/weights"
+    assert call_kwargs["device"] == "cuda"
+    assert call_kwargs["classify"] is True
+
+
+def test_service_detector_forwards_classify_for_opencv(
+    monkeypatch, clear_detector_cache
+):
+    monkeypatch.setattr(config.settings, "services_perception_detect_enabled", True)
+    monkeypatch.setattr(config.settings, "mcp_perception_detect_enabled", False)
+    monkeypatch.setattr(config.settings, "detector_opencv_classify", True)
+
+    fake_client = _fake_detect_client([])
+
+    monkeypatch.setattr(
+        ServiceRegistry,
+        "get_client",
+        lambda self, name: fake_client if name == "perception_detect" else None,
+    )
+
+    detector = get_detector("opencv")
+    detector.detect(_white_image())
+    assert fake_client.detect.call_args.kwargs["classify"] is True
+    assert fake_client.detect.call_args.kwargs["backend"] == "opencv"

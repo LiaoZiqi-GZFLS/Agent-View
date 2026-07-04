@@ -5,13 +5,6 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from PIL import Image
 
-# Register built-in service client factories so ServiceRegistry can discover the
-# perception_detect client for both the services_*_enabled and legacy
-# mcp_*_enabled flag paths.
-from agent_controller.services import register_builtin_services
-
-register_builtin_services()
-
 logger = logging.getLogger(__name__)
 
 
@@ -74,6 +67,17 @@ class MockDetector(BaseDetector):
 _DETECTOR_CACHE: dict[str, BaseDetector] = {}
 
 
+def _ensure_service_registry_populated() -> None:
+    """Lazily register built-in service client factories.
+
+    Avoids import-time side effects; called just before ServiceRegistry is used.
+    Idempotent because ServiceRegistry.register replaces the factory by name.
+    """
+    from agent_controller.services import register_builtin_services
+
+    register_builtin_services()
+
+
 def _create_local_detector(backend: str) -> BaseDetector:
     """Instantiate a local detector for ``backend`` without caching."""
     from agent_controller.config import settings
@@ -99,15 +103,16 @@ def get_detector(backend: Optional[str] = None) -> BaseDetector:
     every screenshot. ``mock``/``opencv`` are cheap but cached for consistency.
     """
     from agent_controller.config import settings
+    from agent_controller.services.registry import ServiceRegistry
+
+    _ensure_service_registry_populated()
 
     backend = backend or settings.detector_backend
     cached = _DETECTOR_CACHE.get(backend)
     if cached is not None:
         return cached
 
-    if getattr(settings, "services_perception_detect_enabled", False) or getattr(
-        settings, "mcp_perception_detect_enabled", False
-    ):
+    if ServiceRegistry.is_service_enabled("perception_detect"):
         detector: BaseDetector = ServiceDetector(backend=backend)
         _DETECTOR_CACHE[backend] = detector
         return detector
@@ -137,13 +142,21 @@ class ServiceDetector(BaseDetector):
         self._client = None
 
     def detect(self, image: Image.Image) -> List[UIElement]:
+        from agent_controller.config import settings
         from agent_controller.services.perception_detect.client import DetectServiceError
         from agent_controller.services.registry import ServiceRegistry, ServiceUnavailableError
 
         try:
             client = self._client or ServiceRegistry().get_client("perception_detect")
             self._client = client
-            response = client.detect(image, backend=self.backend)
+            response = client.detect(
+                image,
+                backend=self.backend,
+                device=settings.omniparser_device,
+                enable_caption=settings.omniparser_enable_caption,
+                weights_dir=settings.omniparser_weights_dir,
+                classify=settings.detector_opencv_classify,
+            )
             return [
                 UIElement(
                     type=elem.type,

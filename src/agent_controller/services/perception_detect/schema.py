@@ -10,6 +10,7 @@ class DetectRequest(BaseModel):
     device: Literal["auto", "cpu", "cuda"] = "auto"
     enable_caption: bool = False
     weights_dir: str = "weights"
+    classify: bool = False
 
 
 class DetectedElement(BaseModel):
