@@ -2,7 +2,12 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from agent_controller.services import register_builtin_services
 from agent_controller.services.registry import ServiceRegistry, ServiceUnavailableError
+
+
+# Ensure built-in service factories are registered for isolated test runs.
+register_builtin_services()
 
 
 def test_registry_disabled_service_raises():

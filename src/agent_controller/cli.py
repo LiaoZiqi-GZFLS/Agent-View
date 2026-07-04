@@ -295,10 +295,11 @@ async def _startup(manager) -> CodeAgent:
         print("· 启动 MCP 服务…")
         await manager.start()
         print("· 预热外围服务…")
+        from agent_controller.services import register_builtin_services
         from agent_controller.services.registry import ServiceRegistry
 
         # Ensure service client factories are registered before warmup.
-        import agent_controller.services.perception_ocr  # noqa: F401
+        register_builtin_services()
 
         ServiceRegistry(manager).warmup()
         print("· 构建智能体…")
@@ -319,10 +320,11 @@ async def _startup(manager) -> CodeAgent:
         task = progress.add_task("启动 MCP 服务…", total=5)
         await manager.start()
         progress.update(task, advance=1, description="预热外围服务…")
+        from agent_controller.services import register_builtin_services
         from agent_controller.services.registry import ServiceRegistry
 
         # Ensure service client factories are registered before warmup.
-        import agent_controller.services.perception_ocr  # noqa: F401
+        register_builtin_services()
 
         ServiceRegistry(manager).warmup()
         progress.update(task, advance=1, description="构建智能体…")

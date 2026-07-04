@@ -15,6 +15,7 @@ logger = logging.getLogger(__name__)
 # Known services and the heavy dependencies they isolate.
 _SERVICE_DEPENDENCIES: dict[str, list[str]] = {
     "perception_ocr": ["paddleocr", "easyocr", "pytesseract"],
+    "perception_detect": ["ultralytics", "torch", "cv2"],
 }
 
 

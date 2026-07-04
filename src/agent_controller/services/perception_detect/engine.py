@@ -10,7 +10,6 @@ from agent_controller.services.perception_detect.schema import (
     DetectRequest,
     DetectResponse,
     DetectedElement,
-    HealthResponse,
 )
 
 _BACKEND_CACHE: dict[tuple, object] = {}
@@ -55,11 +54,15 @@ def _to_detected_element(item: Any) -> DetectedElement:
     text = getattr(item, "text", "") or ""
     elem_type = getattr(item, "type", None) or "icon"
     confidence = getattr(item, "confidence", 1.0)
+    state = getattr(item, "state", "") or ""
+    meta = getattr(item, "meta", {}) or {}
     return DetectedElement(
         type=elem_type,
         bbox=tuple(int(v) for v in bbox),
         confidence=float(confidence),
         text=str(text),
+        state=str(state),
+        meta=dict(meta),
     )
 
 
@@ -75,5 +78,5 @@ def list_backends() -> DetectBackendsResponse:
     return DetectBackendsResponse(backends=["omniparser", "opencv"])
 
 
-def health() -> HealthResponse:
-    return HealthResponse()
+def health() -> dict:
+    return {"status": "ok"}

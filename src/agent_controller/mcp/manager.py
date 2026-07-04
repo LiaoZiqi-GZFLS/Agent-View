@@ -64,6 +64,12 @@ class McpManager:
             if service_python:
                 cmd[0] = service_python
             await self._start_server("perception_ocr", cmd)
+        if getattr(settings, "services_perception_detect_enabled", False) is True or getattr(settings, "mcp_perception_detect_enabled", False) is True:
+            cmd = [sys.executable, "-m", "agent_controller.services.perception_detect.mcp_server"]
+            service_python = getattr(settings, "services_perception_detect_python", "")
+            if service_python:
+                cmd[0] = service_python
+            await self._start_server("perception_detect", cmd)
         if settings.mcp_firecrawl_enabled and (
             settings.firecrawl_api_key or settings.firecrawl_api_url
         ):

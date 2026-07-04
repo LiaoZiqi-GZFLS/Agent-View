@@ -49,6 +49,8 @@ def _perception_detect_health_check(registry, name):
     if mode == "http":
         import httpx
         base_url = getattr(settings, f"services_{name}_url", "")
+        if not base_url:
+            return False, f"services_{name}_url is required for http mode"
         timeout = float(getattr(settings, f"services_{name}_timeout", 30))
         try:
             response = httpx.get(f"{base_url.rstrip('/')}/health", timeout=timeout)

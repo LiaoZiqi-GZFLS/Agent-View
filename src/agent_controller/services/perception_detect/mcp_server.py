@@ -19,6 +19,8 @@ def _element_to_dict(element):
         "bbox": list(element.bbox),
         "confidence": element.confidence,
         "text": element.text,
+        "state": element.state,
+        "meta": element.meta,
     }
 
 
@@ -86,7 +88,7 @@ async def call_tool(name: str, arguments: dict[str, Any]):
             resp = engine.list_backends()
             text = json.dumps(resp.backends, ensure_ascii=False)
         elif name == "detect_health":
-            text = json.dumps(engine.health().model_dump(), ensure_ascii=False)
+            text = json.dumps(engine.health(), ensure_ascii=False)
         else:
             text = json.dumps({"error": f"Unknown tool: {name}"}, ensure_ascii=False)
         return [TextContent(type="text", text=text)]

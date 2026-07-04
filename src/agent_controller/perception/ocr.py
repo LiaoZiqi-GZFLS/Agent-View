@@ -10,9 +10,11 @@ from typing import List, Optional
 
 from PIL import Image
 
-# Import the service package so its client factory is registered with
-# ServiceRegistry before ServicesOcrEngine is used.
-import agent_controller.services.perception_ocr  # noqa: F401
+# Register all built-in service client factories so ServicesOcrEngine can discover
+# the perception_ocr client through ServiceRegistry.
+from agent_controller.services import register_builtin_services
+
+register_builtin_services()
 
 from agent_controller.services.perception_ocr.backends import (
     BaseOCREngine,

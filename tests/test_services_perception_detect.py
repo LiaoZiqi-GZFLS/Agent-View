@@ -73,7 +73,7 @@ def test_list_backends():
 
 def test_health():
     resp = health()
-    assert resp.status == "ok"
+    assert resp["status"] == "ok"
 
 
 def test_detect_uses_mock_backend():
@@ -150,11 +150,9 @@ def test_mcp_client_empty_response_raises():
 def test_http_client_parses_response():
     fake_response = MagicMock()
     fake_response.raise_for_status = MagicMock()
-    fake_response.json.return_value = {
-        "elements": [
-            {"type": "input", "bbox": [5, 6, 7, 8], "confidence": 0.8, "text": ""}
-        ]
-    }
+    fake_response.json.return_value = [
+        {"type": "input", "bbox": [5, 6, 7, 8], "confidence": 0.8, "text": ""}
+    ]
     with patch(
         "agent_controller.services.perception_detect.client.httpx.post",
         return_value=fake_response,
@@ -163,6 +161,34 @@ def test_http_client_parses_response():
         resp = client.detect(_white_image())
     assert resp.elements[0].type == "input"
     assert resp.elements[0].bbox == (5, 6, 7, 8)
+
+
+def test_mcp_client_surfaces_error():
+    mcp = MagicMock()
+    mcp.call_tool_sync.return_value = {
+        "content": [
+            {
+                "type": "text",
+                "text": '{"error": "backend failed"}',
+            }
+        ]
+    }
+    client = McpDetectClient(mcp)
+    with pytest.raises(DetectServiceError, match="backend failed"):
+        client.detect(_white_image())
+
+
+def test_http_client_surfaces_error():
+    fake_response = MagicMock()
+    fake_response.raise_for_status = MagicMock()
+    fake_response.json.return_value = {"error": "inference failed"}
+    with patch(
+        "agent_controller.services.perception_detect.client.httpx.post",
+        return_value=fake_response,
+    ):
+        client = HttpDetectClient("http://localhost:8002")
+        with pytest.raises(DetectServiceError, match="inference failed"):
+            client.detect(_white_image())
 
 
 def test_mcp_health_check_ok():

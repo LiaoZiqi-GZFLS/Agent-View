@@ -361,23 +361,10 @@ class OmniParserBackend(BaseDetector):
 
     def __init__(
         self,
-        weights_dir: Optional[str] = None,
-        enable_caption: Optional[bool] = None,
-        device: Optional[str] = None,
+        weights_dir: str,
+        enable_caption: bool,
+        device: str,
     ):
-        if weights_dir is None:
-            from agent_controller.config import settings
-
-            weights_dir = settings.omniparser_weights_dir
-        if enable_caption is None:
-            from agent_controller.config import settings
-
-            enable_caption = settings.omniparser_enable_caption
-        if device is None:
-            from agent_controller.config import settings
-
-            device = settings.omniparser_device
-
         resolved = _resolve_device(device)
 
         det_weights = os.path.join(weights_dir, "icon_detect", "model.pt")

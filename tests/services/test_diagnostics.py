@@ -2,6 +2,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from agent_controller.services import register_builtin_services
 from agent_controller.services.diagnostics import (
     ServiceStatus,
     _check_dependencies,
@@ -11,6 +12,10 @@ from agent_controller.services.diagnostics import (
     format_status,
 )
 from agent_controller.services.registry import ServiceRegistry
+
+
+# Ensure built-in service factories are registered for isolated test runs.
+register_builtin_services()
 
 
 def _ocr_health_checker(registry, name):
@@ -99,7 +104,7 @@ def test_diagnose_service_mcp_unhealthy():
 
 def test_diagnose_all_services_returns_registered_services():
     statuses = diagnose_all_services()
-    assert [s.name for s in statuses] == ["perception_ocr"]
+    assert [s.name for s in statuses] == ["perception_ocr", "perception_detect"]
 
 
 def test_format_status_disabled():

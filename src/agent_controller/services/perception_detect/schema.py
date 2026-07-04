@@ -17,6 +17,8 @@ class DetectedElement(BaseModel):
     bbox: tuple[int, int, int, int]
     confidence: float = 1.0
     text: str = ""
+    state: str = ""
+    meta: dict = Field(default_factory=dict)
 
 
 class DetectResponse(BaseModel):

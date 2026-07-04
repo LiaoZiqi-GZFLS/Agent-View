@@ -13,11 +13,24 @@ from agent_controller.mcp.utils import (
 from agent_controller.services.perception_detect.schema import (
     DetectRequest,
     DetectResponse,
+    DetectedElement,
 )
 
 
 class DetectServiceError(RuntimeError):
     pass
+
+
+def _build_detect_response(data) -> DetectResponse:
+    """Build a DetectResponse from a raw array or legacy {"elements": [...]} shape.
+
+    Raises DetectServiceError when the server returns an {"error": ...} payload.
+    """
+    if isinstance(data, dict):
+        if "error" in data:
+            raise DetectServiceError(data["error"])
+        data = data.get("elements", [])
+    return DetectResponse(elements=[DetectedElement(**item) for item in data])
 
 
 class BaseDetectClient(ABC):
@@ -60,7 +73,7 @@ class McpDetectClient(BaseDetectClient):
             data = parse_json_response(result)
         except McpBackendError as exc:
             raise DetectServiceError(str(exc)) from exc
-        return DetectResponse(**{"elements": data})
+        return _build_detect_response(data)
 
 
 class HttpDetectClient(BaseDetectClient):
@@ -92,7 +105,7 @@ class HttpDetectClient(BaseDetectClient):
             timeout=self._timeout,
         )
         r.raise_for_status()
-        return DetectResponse(**r.json())
+        return _build_detect_response(r.json())
 
 
 def create_client(
