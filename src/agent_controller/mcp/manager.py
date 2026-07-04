@@ -8,6 +8,7 @@ from typing import Dict, Optional
 
 from agent_controller.config import settings
 from agent_controller.mcp.client import McpClient
+from agent_controller.services.utils import find_service_python
 
 logger = logging.getLogger(__name__)
 
@@ -61,18 +62,24 @@ class McpManager:
         if getattr(settings, "services_perception_ocr_enabled", False) is True or getattr(settings, "mcp_perception_ocr_enabled", False) is True:
             cmd = [sys.executable, "-m", "agent_controller.mcp.servers.perception_ocr_server"]
             service_python = getattr(settings, "services_perception_ocr_python", "")
+            if not service_python:
+                service_python = find_service_python("perception_ocr")
             if service_python:
                 cmd[0] = service_python
             await self._start_server("perception_ocr", cmd)
         if getattr(settings, "services_perception_detect_enabled", False) is True or getattr(settings, "mcp_perception_detect_enabled", False) is True:
             cmd = [sys.executable, "-m", "agent_controller.services.perception_detect.mcp_server"]
             service_python = getattr(settings, "services_perception_detect_python", "")
+            if not service_python:
+                service_python = find_service_python("perception_detect")
             if service_python:
                 cmd[0] = service_python
             await self._start_server("perception_detect", cmd)
         if getattr(settings, "services_vision_enabled", False) is True or getattr(settings, "mcp_vision_enabled", False) is True:
             cmd = [sys.executable, "-m", "agent_controller.services.vision.mcp_server"]
             service_python = getattr(settings, "services_vision_python", "")
+            if not service_python:
+                service_python = find_service_python("vision")
             if service_python:
                 cmd[0] = service_python
             await self._start_server("vision", cmd)

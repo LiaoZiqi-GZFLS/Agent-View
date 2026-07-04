@@ -23,6 +23,10 @@ def _fake_settings(**overrides):
         "services_perception_ocr_url": "",
         "services_perception_ocr_python": "",
         "services_perception_ocr_timeout": 120,
+        "services_perception_detect_enabled": False,
+        "services_perception_detect_python": "",
+        "services_vision_enabled": False,
+        "services_vision_python": "",
         "open_websearch_default_engine": "bing",
         "open_websearch_allowed_engines": "",
         "open_websearch_use_proxy": False,
@@ -165,6 +169,30 @@ async def test_manager_uses_configured_service_python(monkeypatch):
         await manager.start()
     cmd = mock_client.connect.await_args.args[0]
     assert cmd[0] == "C:\\services\\env-ocr\\Scripts\\python.exe"
+    await manager.stop()
+    mock_client.close.assert_called_once()
+
+
+@pytest.mark.asyncio
+async def test_manager_discovers_service_python_from_bundle_venv(monkeypatch, tmp_path):
+    manager = McpManager()
+    mock_client = AsyncMock()
+    mock_client.connect = AsyncMock()
+    mock_client.close = AsyncMock()
+
+    venv_python = tmp_path / "services" / "env-perception_ocr" / "Scripts" / "python.exe"
+    venv_python.parent.mkdir(parents=True)
+    venv_python.write_text("")
+
+    monkeypatch.setenv("AGENT_CONTROLLER_HOME", str(tmp_path))
+    monkeypatch.setattr(
+        "agent_controller.mcp.manager.settings",
+        _fake_settings(services_perception_ocr_enabled=True),
+    )
+    with patch("agent_controller.mcp.manager.McpClient", return_value=mock_client):
+        await manager.start()
+    cmd = mock_client.connect.await_args.args[0]
+    assert cmd[0] == str(venv_python.resolve())
     await manager.stop()
     mock_client.close.assert_called_once()
 

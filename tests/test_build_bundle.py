@@ -1,4 +1,5 @@
 import hashlib
+import os
 import shutil
 import subprocess
 import urllib.error
@@ -11,6 +12,7 @@ from scripts.build_bundle import (
     NODE_SHA256,
     NODE_VERSION,
     NPX_MCP_PACKAGES,
+    SERVICE_EXTRAS,
     BuildStepError,
     NodeDownloadError,
     NodeIntegrityError,
@@ -552,6 +554,87 @@ def test_build_bundle_propagates_vision_asset_error(tmp_path, monkeypatch):
         build_bundle("gpu", tmp_path)
     # The temp work dir should be removed in finally even when the build errors.
     assert any("bundle-gpu-" in p.name for p in rm_calls)
+
+
+def test_build_bundle_cpu_service_venv_layout_and_extras(tmp_path, monkeypatch):
+    calls = []
+
+    def capture_run(cmd, **kwargs):
+        calls.append(cmd)
+
+    monkeypatch.setattr("scripts.build_bundle.run", capture_run)
+    monkeypatch.setattr("scripts.build_bundle.shutil.unpack_archive", lambda *a, **k: None)
+    monkeypatch.setattr("scripts.build_bundle.download_portable_node", lambda *a, **k: None)
+    monkeypatch.setattr("scripts.build_bundle.warm_npx_cache", lambda *a, **k: None)
+    monkeypatch.setattr("scripts.build_bundle.download_weights", lambda *a, **k: None)
+    monkeypatch.setattr("scripts.build_bundle.copy_vision_assets", lambda *a, **k: {})
+    monkeypatch.setattr("scripts.build_bundle.render_launchers", lambda *a, **k: None)
+
+    build_bundle("cpu", tmp_path)
+    venv_calls = [c for c in calls if "-m" in c and "venv" in c]
+    install_calls = [c for c in calls if "install" in c and "-e" in c]
+
+    service_venv_calls = [
+        c for c in venv_calls
+        if any(os.path.join("services", f"env-{name}") in " ".join(str(arg) for arg in c) for name in SERVICE_EXTRAS)
+    ]
+    assert len(service_venv_calls) == len(SERVICE_EXTRAS)
+    for name in SERVICE_EXTRAS:
+        expected = os.path.join("services", f"env-{name}")
+        assert any(expected in " ".join(str(arg) for arg in c) for c in service_venv_calls)
+
+    install_targets = " ".join(str(arg) for c in install_calls for arg in c)
+    assert "[ocr-cpu]" in install_targets
+    assert "[detect]" in install_targets
+    assert "[vision]" in install_targets
+    assert "[ocr-gpu]" not in install_targets
+
+
+def test_build_bundle_gpu_service_venv_uses_ocr_gpu(tmp_path, monkeypatch):
+    calls = []
+
+    def capture_run(cmd, **kwargs):
+        calls.append(cmd)
+
+    monkeypatch.setattr("scripts.build_bundle.run", capture_run)
+    monkeypatch.setattr("scripts.build_bundle.shutil.unpack_archive", lambda *a, **k: None)
+    monkeypatch.setattr("scripts.build_bundle.download_portable_node", lambda *a, **k: None)
+    monkeypatch.setattr("scripts.build_bundle.warm_npx_cache", lambda *a, **k: None)
+    monkeypatch.setattr("scripts.build_bundle.download_weights", lambda *a, **k: None)
+    monkeypatch.setattr("scripts.build_bundle.copy_vision_assets", lambda *a, **k: {})
+    monkeypatch.setattr("scripts.build_bundle.render_launchers", lambda *a, **k: None)
+
+    build_bundle("gpu", tmp_path)
+    install_calls = [c for c in calls if "install" in c and "-e" in c]
+    install_targets = " ".join(str(arg) for c in install_calls for arg in c)
+    assert "[ocr-gpu]" in install_targets
+    assert "[ocr-cpu]" not in install_targets
+    assert "[detect]" in install_targets
+    assert "[vision]" in install_targets
+
+
+def test_build_bundle_service_extras_iterated_not_hardcoded(monkeypatch, tmp_path):
+    """The build should iterate SERVICE_EXTRAS so new services are automatic."""
+    calls = []
+
+    def capture_run(cmd, **kwargs):
+        calls.append(cmd)
+
+    monkeypatch.setattr("scripts.build_bundle.run", capture_run)
+    monkeypatch.setattr("scripts.build_bundle.shutil.unpack_archive", lambda *a, **k: None)
+    monkeypatch.setattr("scripts.build_bundle.download_portable_node", lambda *a, **k: None)
+    monkeypatch.setattr("scripts.build_bundle.warm_npx_cache", lambda *a, **k: None)
+    monkeypatch.setattr("scripts.build_bundle.download_weights", lambda *a, **k: None)
+    monkeypatch.setattr("scripts.build_bundle.copy_vision_assets", lambda *a, **k: {})
+    monkeypatch.setattr("scripts.build_bundle.render_launchers", lambda *a, **k: None)
+
+    build_bundle("cpu", tmp_path)
+    service_venv_calls = [
+        c for c in calls
+        if "-m" in c and "venv" in c
+        and any(os.path.join("services", f"env-{name}") in " ".join(str(arg) for arg in c) for name in SERVICE_EXTRAS)
+    ]
+    assert len(service_venv_calls) == len(SERVICE_EXTRAS)
 
 
 def test_build_bundle_cpu_skips_vision_assets(tmp_path, monkeypatch):

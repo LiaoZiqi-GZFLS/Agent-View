@@ -1,4 +1,5 @@
 """Utilities for locating service virtualenvs and executables."""
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -18,13 +19,27 @@ def service_venv_dir(name: str, base_dir: Optional[Path] = None) -> Path:
 
 
 def find_service_python(name: str, base_dir: Optional[Path] = None) -> Optional[str]:
-    """Return the Python interpreter for a service venv if it exists."""
-    venv = service_venv_dir(name, base_dir)
-    if _is_windows():
-        candidate = venv / "Scripts" / "python.exe"
+    """Return the Python interpreter for a service venv if it exists.
+
+    When ``base_dir`` is omitted, checks the default project-local
+    ``services/env-<name>/`` and, if ``AGENT_CONTROLLER_HOME`` is set, the
+    bundled ``<home>/services/env-<name>/`` layout.
+    """
+    if base_dir is not None:
+        candidates = [service_venv_dir(name, base_dir)]
     else:
-        candidate = venv / "bin" / "python"
-    return str(candidate.resolve()) if candidate.exists() else None
+        candidates = [service_venv_dir(name, DEFAULT_SERVICE_ENVS_DIR)]
+        home = os.environ.get("AGENT_CONTROLLER_HOME")
+        if home:
+            candidates.append(service_venv_dir(name, Path(home) / "services"))
+    for venv in candidates:
+        if _is_windows():
+            candidate = venv / "Scripts" / "python.exe"
+        else:
+            candidate = venv / "bin" / "python"
+        if candidate.exists():
+            return str(candidate.resolve())
+    return None
 
 
 def ensure_service_venv(

@@ -380,9 +380,19 @@ def build_bundle(profile: str, output_dir: Path, skip_vision: bool = False, capt
         run([str(cap_pip), "install", "-r", str(REPO_ROOT / "requirements-caption.txt")])
 
         # 4. Create peripheral service venvs using the bundled python.
-        for service_name in ("perception_ocr", "perception_detect", "vision"):
-            service_env = bundle_root / f"env-{service_name}"
-            extras = SERVICE_EXTRAS[service_name]
+        #    Service venvs live under services/env-<name>/ so that runtime
+        #    discovery (find_service_python / ServiceRegistry) finds them both
+        #    in a source checkout and in a deployed bundle.
+        #    NOTE: the editable install here embeds the build-machine path to
+        #    REPO_ROOT. The main env already has agent-controller installed
+        #    non-editably, but child-venv relocation inside conda-pack remains a
+        #    known limitation; service venvs may need to be rebuilt on the target
+        #    machine if the original path is unavailable.
+        service_extras = dict(SERVICE_EXTRAS)
+        service_extras["perception_ocr"] = "ocr-gpu" if profile == "gpu" else "ocr-cpu"
+        services_env_dir = ensure_dir(bundle_root / "services")
+        for service_name, extras in service_extras.items():
+            service_env = services_env_dir / f"env-{service_name}"
             run([
                 str(env_dir / "python.exe"), "-m", "venv",
                 str(service_env), "--system-site-packages"
