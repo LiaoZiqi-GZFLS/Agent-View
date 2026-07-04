@@ -1,8 +1,12 @@
+import logging
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Tuple
 
 from PIL import Image
+
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass
@@ -64,6 +68,23 @@ class MockDetector(BaseDetector):
 _DETECTOR_CACHE: dict[str, BaseDetector] = {}
 
 
+def _create_local_detector(backend: str) -> BaseDetector:
+    """Instantiate a local detector for ``backend`` without caching."""
+    from agent_controller.config import settings
+
+    if backend == "mock":
+        return MockDetector()
+    if backend == "opencv":
+        from agent_controller.perception.detectors.opencv import OpenCVDetector
+
+        return OpenCVDetector(classify=settings.detector_opencv_classify)
+    if backend == "omniparser":
+        from agent_controller.perception.detectors.omniparser import OmniParserDetector
+
+        return OmniParserDetector()
+    raise ValueError(f"Unknown detector backend: {backend}")
+
+
 def get_detector(backend: Optional[str] = None) -> BaseDetector:
     """Return a cached detector for the given backend (defaults to settings).
 
@@ -78,19 +99,14 @@ def get_detector(backend: Optional[str] = None) -> BaseDetector:
     if cached is not None:
         return cached
 
-    if backend == "mock":
-        detector: BaseDetector = MockDetector()
-    elif backend == "opencv":
-        from agent_controller.perception.detectors.opencv import OpenCVDetector
+    if getattr(settings, "services_perception_detect_enabled", False) or getattr(
+        settings, "mcp_perception_detect_enabled", False
+    ):
+        detector: BaseDetector = ServiceDetector(backend=backend)
+        _DETECTOR_CACHE[backend] = detector
+        return detector
 
-        detector = OpenCVDetector(classify=settings.detector_opencv_classify)
-    elif backend == "omniparser":
-        from agent_controller.perception.detectors.omniparser import OmniParserDetector
-
-        detector = OmniParserDetector()
-    else:
-        raise ValueError(f"Unknown detector backend: {backend}")
-
+    detector = _create_local_detector(backend)
     _DETECTOR_CACHE[backend] = detector
     return detector
 
@@ -104,3 +120,36 @@ class UIDetector(BaseDetector):
 
     def detect(self, image: Image.Image) -> List[UIElement]:
         return self._impl.detect(image)
+
+
+class ServiceDetector(BaseDetector):
+    """Detector that delegates to a perception_detect service, with local fallback."""
+
+    def __init__(self, backend: str = "omniparser", local_detector: Optional[BaseDetector] = None):
+        self.backend = backend
+        self._local = local_detector
+        self._client = None
+
+    def detect(self, image: Image.Image) -> List[UIElement]:
+        from agent_controller.services.registry import ServiceRegistry
+
+        try:
+            client = self._client or ServiceRegistry().get_client("perception_detect")
+            self._client = client
+            response = client.detect(image, backend=self.backend)
+            return [
+                UIElement(
+                    type=elem.type,
+                    bbox=elem.bbox,
+                    confidence=elem.confidence,
+                    text=elem.text,
+                    state=elem.state,
+                    meta=elem.meta,
+                )
+                for elem in response.elements
+            ]
+        except Exception:
+            logger.warning("perception_detect service unavailable; falling back to local detector", exc_info=True)
+            if self._local is None:
+                self._local = _create_local_detector(self.backend)
+            return self._local.detect(image)
