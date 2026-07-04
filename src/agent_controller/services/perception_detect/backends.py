@@ -4,13 +4,11 @@ These backends are intentionally kept in the service package so the standalone
 ``perception_detect`` venv does not need to import the full ``agent_controller``
 package. The main process will route to the service client in a later phase.
 """
-import base64
 import io
 import json
 import logging
 import os
 import subprocess
-import sys
 import tempfile
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
@@ -128,11 +126,6 @@ def _find_worker_script() -> Optional[str]:
         return os.path.join(
             os.environ["AGENT_CONTROLLER_HOME"], "scripts", "caption_worker.py"
         )
-    # Editable / source layout: this file is at
-    # src/agent_controller/services/perception_detect/backends.py
-    candidate = Path(__file__).resolve().parents[4] / "scripts" / "caption_worker.py"
-    if candidate.exists():
-        return str(candidate)
     try:
         import agent_controller
 

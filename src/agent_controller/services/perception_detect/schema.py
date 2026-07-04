@@ -1,5 +1,5 @@
 """Shared request/response schemas for the perception_detect service."""
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
@@ -18,7 +18,7 @@ class DetectedElement(BaseModel):
     confidence: float = 1.0
     text: str = ""
     state: str = ""
-    meta: dict = Field(default_factory=dict)
+    meta: dict[str, Any] = Field(default_factory=dict)
 
 
 class DetectResponse(BaseModel):

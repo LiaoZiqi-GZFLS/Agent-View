@@ -89,6 +89,3 @@ def register() -> None:
         _create_perception_ocr_client,
         _perception_ocr_health_check,
     )
-
-
-register()

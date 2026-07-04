@@ -518,6 +518,10 @@ def _run_context(args: argparse.Namespace) -> int:
 
 
 def _run_services(args: argparse.Namespace) -> int:
+    from agent_controller.services import register_builtin_services
+
+    register_builtin_services()
+
     from agent_controller.services.diagnostics import (
         diagnose_all_services,
         format_status,
