@@ -2,8 +2,9 @@
 
 The implementation lives in ``agent_controller.services.vision.engine`` so it
 can be shared between the main process and the standalone vision MCP/HTTP
-service. Importing from this module keeps existing callers
-(``agent.tools``, ``grounding.experts``, ``perception.enhance``) working.
+service. ``agent_controller.grounding.vision`` is the preferred re-export shim;
+this module keeps existing callers (``agent.tools``, ``grounding.experts``,
+``perception.enhance``) working without modification.
 """
 from agent_controller.grounding.vision import (
     LocateResult,

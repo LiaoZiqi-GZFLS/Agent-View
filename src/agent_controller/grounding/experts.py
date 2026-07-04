@@ -9,6 +9,7 @@ import platform
 import re
 from typing import List, Optional
 
+from agent_controller.config import settings
 from agent_controller.grounding.models import GroundingCandidate, GroundingQuery
 
 logger = logging.getLogger(__name__)
@@ -270,7 +271,10 @@ class PlaywrightDomExpert(GroundingExpert):
 
 
 # src/agent_controller/grounding/experts.py  (append)
-from agent_controller.config import settings
+_BROWSER_HINTS = ("chrome", "edge", "firefox", "chromium", "opera", "brave")
+
+# Module-level flag so built-in service registration happens at most once.
+_SERVICES_REGISTERED = False
 
 
 def _ensure_service_registry_populated() -> None:
@@ -279,9 +283,13 @@ def _ensure_service_registry_populated() -> None:
     Avoids import-time side effects; called just before ServiceRegistry is used.
     Idempotent because ServiceRegistry.register replaces the factory by name.
     """
+    global _SERVICES_REGISTERED
+    if _SERVICES_REGISTERED:
+        return
     from agent_controller.services import register_builtin_services
 
     register_builtin_services()
+    _SERVICES_REGISTERED = True
 
 
 def _default_vision_client():

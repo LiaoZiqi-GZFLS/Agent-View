@@ -387,3 +387,156 @@ def test_uitars_settings_defaults():
     assert s.grounding_uitars_coord_space == "normalized_1000"
     assert s.grounding_uitars_confidence == 0.85
     assert s.grounding_uitars_applicability == 0.2
+
+
+# --- Service-routing tests -------------------------------------------------
+from unittest.mock import patch
+
+
+class _FakeServiceClient:
+    def __init__(self, locate_result=None, complete_text=""):
+        self._locate_result = locate_result
+        self._complete_text = complete_text
+        self.locate_calls = []
+        self.complete_calls = []
+
+    def locate(self, image, target, region=None):
+        self.locate_calls.append((target, region))
+        return self._locate_result
+
+    def complete(self, image, prompt):
+        self.complete_calls.append(prompt)
+        return self._complete_text
+
+
+def _image_of_size(size):
+    class _Img:
+        pass
+
+    img = _Img()
+    img.size = size
+    return img
+
+
+def test_vision_llm_routes_through_service_when_enabled(monkeypatch):
+    monkeypatch.setattr(
+        "agent_controller.grounding.experts.settings.services_vision_enabled",
+        True,
+        raising=False,
+    )
+    monkeypatch.setattr(
+        "agent_controller.grounding.experts.settings.mcp_vision_enabled",
+        False,
+        raising=False,
+    )
+    fake = _FakeServiceClient(locate_result=_FakeLocate(True, x=111, y=222))
+    with patch("agent_controller.services.registry.ServiceRegistry") as MockReg:
+        MockReg.return_value.get_client.return_value = fake
+        q = GroundingQuery(
+            target="blue button", representation=_rep([]), image=_image_of_size((800, 600))
+        )
+        exp = VisionLLMExpert(model_name="openai/gpt-4o")
+        cand = exp.ground(q)
+    assert (cand.x, cand.y) == (111, 222)
+    assert fake.locate_calls
+    assert fake.locate_calls[0][0] == "blue button"
+
+
+def test_vision_llm_routes_through_service_via_mcp_flag(monkeypatch):
+    monkeypatch.setattr(
+        "agent_controller.grounding.experts.settings.services_vision_enabled",
+        False,
+        raising=False,
+    )
+    monkeypatch.setattr(
+        "agent_controller.grounding.experts.settings.mcp_vision_enabled",
+        True,
+        raising=False,
+    )
+    fake = _FakeServiceClient(locate_result=_FakeLocate(True, x=555, y=666))
+    with patch("agent_controller.services.registry.ServiceRegistry") as MockReg:
+        MockReg.return_value.get_client.return_value = fake
+        q = GroundingQuery(
+            target="blue button", representation=_rep([]), image=_image_of_size((800, 600))
+        )
+        exp = VisionLLMExpert(model_name="openai/gpt-4o")
+        cand = exp.ground(q)
+    assert (cand.x, cand.y) == (555, 666)
+    assert fake.locate_calls
+
+
+def test_vision_llm_falls_back_to_local_when_service_fails(monkeypatch):
+    monkeypatch.setattr(
+        "agent_controller.grounding.experts.settings.services_vision_enabled",
+        True,
+        raising=False,
+    )
+    local_fake = _FakeVision(_FakeLocate(True, x=333, y=444))
+    with patch("agent_controller.services.registry.ServiceRegistry") as MockReg, \
+         patch("agent_controller.grounding.vision.VisionModel", return_value=local_fake):
+        MockReg.return_value.get_client.side_effect = RuntimeError("service down")
+        q = GroundingQuery(
+            target="blue button", representation=_rep([]), image=_image_of_size((800, 600))
+        )
+        exp = VisionLLMExpert(model_name="openai/gpt-4o")
+        cand = exp.ground(q)
+    assert (cand.x, cand.y) == (333, 444)
+    assert local_fake.calls
+
+
+def test_uitars_routes_through_service_when_enabled(monkeypatch):
+    monkeypatch.setattr(
+        "agent_controller.grounding.experts.settings.services_vision_enabled",
+        True,
+        raising=False,
+    )
+    monkeypatch.setattr(
+        "agent_controller.grounding.experts.settings.mcp_vision_enabled",
+        False,
+        raising=False,
+    )
+    fake = _FakeServiceClient(complete_text="(400,300)")
+    with patch("agent_controller.services.registry.ServiceRegistry") as MockReg:
+        MockReg.return_value.get_client.return_value = fake
+        q = GroundingQuery(
+            target="提交按钮",
+            representation=_rep([]),
+            image=_ImgSized((1000, 1000)),
+        )
+        exp = UiTarsExpert(
+            enabled=True,
+            model_name="ui-tars",
+            coord_space="normalized_1000",
+            confidence=0.85,
+            applicability=0.2,
+        )
+        cand = exp.ground(q)
+    assert (cand.x, cand.y) == (400, 300)
+    assert fake.complete_calls
+
+
+def test_uitars_falls_back_to_local_when_service_fails(monkeypatch):
+    monkeypatch.setattr(
+        "agent_controller.grounding.experts.settings.services_vision_enabled",
+        True,
+        raising=False,
+    )
+    local_fake = _FakeUiTarsVision("(700,800)")
+    with patch("agent_controller.services.registry.ServiceRegistry") as MockReg, \
+         patch("agent_controller.grounding.vision.VisionModel", return_value=local_fake):
+        MockReg.return_value.get_client.side_effect = RuntimeError("service down")
+        q = GroundingQuery(
+            target="提交按钮",
+            representation=_rep([]),
+            image=_ImgSized((1000, 1000)),
+        )
+        exp = UiTarsExpert(
+            enabled=True,
+            model_name="ui-tars",
+            coord_space="normalized_1000",
+            confidence=0.85,
+            applicability=0.2,
+        )
+        cand = exp.ground(q)
+    assert (cand.x, cand.y) == (700, 800)
+    assert local_fake.calls

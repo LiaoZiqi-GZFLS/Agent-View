@@ -176,3 +176,92 @@ def test_complete_is_public_and_delegates():
     content = kwargs["messages"][0]["content"]
     image_parts = [p for p in content if p.get("type") == "image_url"]
     assert image_parts and image_parts[0]["image_url"]["url"].startswith("data:image/png;base64,")
+
+
+# --- LookTool service-routing tests ----------------------------------------
+from unittest.mock import patch
+
+
+def test_looktool_locate_uses_vision_service_when_enabled(monkeypatch):
+    monkeypatch.setattr("agent_controller.agent.tools.settings.vision_model", "openai/gpt-4o", raising=False)
+    img = Image.new("RGB", (300, 200), color="white")
+    monkeypatch.setattr("agent_controller.agent.tools._capture_or_none", lambda: img)
+
+    class FakeServiceClient:
+        def __init__(self):
+            self.calls = []
+
+        def locate(self, image, target, region):
+            self.calls.append((target, region))
+            return _LR(found=True, x=150, y=100, note="ok")
+
+    fake = FakeServiceClient()
+    monkeypatch.setattr(
+        "agent_controller.grounding.experts.settings.services_vision_enabled",
+        True,
+        raising=False,
+    )
+    monkeypatch.setattr(
+        "agent_controller.grounding.experts.settings.mcp_vision_enabled",
+        False,
+        raising=False,
+    )
+    with patch("agent_controller.services.registry.ServiceRegistry") as MockReg:
+        MockReg.return_value.get_client.return_value = fake
+        out = LookTool().forward(question="提交按钮", mode="locate")
+    assert "150,100" in out
+    assert 'click("150,100")' in out
+    assert fake.calls
+
+
+def test_looktool_describe_uses_vision_service_when_enabled(monkeypatch):
+    monkeypatch.setattr("agent_controller.agent.tools.settings.vision_model", "openai/gpt-4o", raising=False)
+    img = Image.new("RGB", (100, 50), color="white")
+    monkeypatch.setattr("agent_controller.agent.tools._capture_or_none", lambda: img)
+
+    class FakeServiceClient:
+        def __init__(self):
+            self.calls = []
+
+        def describe(self, image, question):
+            self.calls.append(question)
+            return "一个登录框"
+
+    fake = FakeServiceClient()
+    monkeypatch.setattr(
+        "agent_controller.grounding.experts.settings.services_vision_enabled",
+        True,
+        raising=False,
+    )
+    monkeypatch.setattr(
+        "agent_controller.grounding.experts.settings.mcp_vision_enabled",
+        False,
+        raising=False,
+    )
+    with patch("agent_controller.services.registry.ServiceRegistry") as MockReg:
+        MockReg.return_value.get_client.return_value = fake
+        out = LookTool().forward(question="屏幕上是什么", mode="describe")
+    assert "一个登录框" in out
+    assert fake.calls
+
+
+def test_looktool_falls_back_to_local_vision_when_service_fails(monkeypatch):
+    monkeypatch.setattr("agent_controller.agent.tools.settings.vision_model", "openai/gpt-4o", raising=False)
+    img = Image.new("RGB", (300, 200), color="white")
+    monkeypatch.setattr("agent_controller.agent.tools._capture_or_none", lambda: img)
+
+    monkeypatch.setattr(
+        "agent_controller.grounding.experts.settings.services_vision_enabled",
+        True,
+        raising=False,
+    )
+    with patch("agent_controller.services.registry.ServiceRegistry") as MockReg, \
+         patch("agent_controller.agent.tools.VisionModel") as MockVM:
+        MockReg.return_value.get_client.side_effect = RuntimeError("service down")
+        MockVM.return_value.locate.return_value = _LR(found=True, x=99, y=88, note="local")
+        out = LookTool().forward(question="提交按钮", mode="locate")
+    assert "99,88" in out
+    assert 'click("99,88")' in out
+    MockVM.assert_called_once()
+    _, kwargs = MockVM.call_args
+    assert kwargs["model"] == "openai/gpt-4o"

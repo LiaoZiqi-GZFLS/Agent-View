@@ -25,6 +25,7 @@ from agent_controller.perception import (
     perceive_screen,
 )
 
+from agent_controller.grounding.experts import _default_vision_client
 from agent_controller.grounding.router import ground_target
 from agent_controller.code.sandbox import CodeSandbox
 from agent_controller.code.files import CodeFiles
@@ -425,7 +426,7 @@ class LookTool(Tool):
             rx, ry, rw, rh = 0, 0, width, height
             sub = image
 
-        vm = VisionModel(
+        vm = _default_vision_client() or VisionModel(
             model=settings.vision_model,
             api_key=settings.vision_api_key,
             base_url=settings.vision_base_url,
