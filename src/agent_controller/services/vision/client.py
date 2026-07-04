@@ -12,7 +12,7 @@ from agent_controller.mcp.utils import (
     encode_image,
     parse_json_response,
 )
-from agent_controller.services.vision.engine import LocateResult
+from agent_controller.services.vision.engine import LocateResult, VisionServiceError
 from agent_controller.services.vision.schema import (
     VisionCompleteRequest,
     VisionDescribeRequest,
@@ -20,10 +20,6 @@ from agent_controller.services.vision.schema import (
     VisionLocateResponse,
     VisionTextResponse,
 )
-
-
-class VisionServiceError(RuntimeError):
-    pass
 
 
 class BaseVisionClient(ABC):

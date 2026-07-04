@@ -5,11 +5,9 @@ VisionModel engine, and the client used by the Agent Kernel. Calling :func:`regi
 adds the service client factory to :class:`ServiceRegistry`.
 """
 from agent_controller.mcp.utils import McpBackendError, parse_json_response
+from agent_controller.services.vision.engine import VisionServiceError
+from agent_controller.services.vision.client import create_client as create_vision_client
 from agent_controller.services.registry import ServiceRegistry
-from agent_controller.services.vision.client import (
-    VisionServiceError,
-    create_client as create_vision_client,
-)
 
 __all__ = [
     "VisionServiceError",
