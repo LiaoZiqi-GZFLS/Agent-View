@@ -16,6 +16,7 @@ logger = logging.getLogger(__name__)
 _SERVICE_DEPENDENCIES: dict[str, list[str]] = {
     "perception_ocr": ["paddleocr", "easyocr", "pytesseract"],
     "perception_detect": ["ultralytics", "torch", "cv2"],
+    "vision": ["litellm"],
 }
 
 

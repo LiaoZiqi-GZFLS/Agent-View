@@ -58,9 +58,11 @@ def _vision_health_check(registry: ServiceRegistry, name: str) -> tuple[bool | N
                 payload = parse_json_response(result)
             except McpBackendError as exc:
                 return False, f"health check failed: {exc}"
-            if payload.get("status") == "ok":
-                return True, "healthy"
-            return False, "unexpected health response"
+            if isinstance(payload, dict):
+                if payload.get("status") == "ok":
+                    return True, "healthy"
+                return False, "unexpected health response"
+            return False, "unexpected payload type"
         except Exception as exc:  # noqa: BLE001
             return False, f"health check failed: {exc}"
 
