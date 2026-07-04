@@ -81,12 +81,26 @@ class ServiceRegistry:
             return configured
         return find_service_python(name)
 
+    @classmethod
+    def is_service_enabled(cls, name: str) -> bool:
+        """Return whether a service is enabled.
+
+        For the built-in perception services, the legacy ``mcp_<name>_enabled``
+        flags are honored when the corresponding ``services_<name>_enabled`` flag
+        is false so existing configurations keep working.
+        """
+        services_enabled = getattr(settings, f"services_{name}_enabled", False)
+        if services_enabled:
+            return True
+        if name in {"perception_ocr", "perception_detect", "vision"}:
+            return getattr(settings, f"mcp_{name}_enabled", False)
+        return False
+
     def get_client(self, name: str):
         if name in self._clients:
             return self._clients[name]
 
-        enabled = getattr(settings, f"services_{name}_enabled", False)
-        if not enabled:
+        if not self.is_service_enabled(name):
             raise ServiceUnavailableError(f"service '{name}' is not enabled")
 
         mode = getattr(settings, f"services_{name}_mode", "mcp")
@@ -103,7 +117,7 @@ class ServiceRegistry:
     def warmup(self) -> None:
         """Best-effort warmup for all enabled registered services."""
         for name in self.registered_services():
-            if getattr(settings, f"services_{name}_enabled", False):
+            if self.is_service_enabled(name):
                 try:
                     self.get_client(name)
                 except ServiceUnavailableError:

@@ -5,6 +5,12 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from PIL import Image
 
+# Register built-in service client factories so ServiceRegistry can discover the
+# perception_detect client for both the services_*_enabled and legacy
+# mcp_*_enabled flag paths.
+from agent_controller.services import register_builtin_services
+
+register_builtin_services()
 
 logger = logging.getLogger(__name__)
 
@@ -131,7 +137,8 @@ class ServiceDetector(BaseDetector):
         self._client = None
 
     def detect(self, image: Image.Image) -> List[UIElement]:
-        from agent_controller.services.registry import ServiceRegistry
+        from agent_controller.services.perception_detect.client import DetectServiceError
+        from agent_controller.services.registry import ServiceRegistry, ServiceUnavailableError
 
         try:
             client = self._client or ServiceRegistry().get_client("perception_detect")
@@ -144,11 +151,12 @@ class ServiceDetector(BaseDetector):
                     confidence=elem.confidence,
                     text=elem.text,
                     state=elem.state,
+                    parent_id=elem.parent_id,
                     meta=elem.meta,
                 )
                 for elem in response.elements
             ]
-        except Exception:
+        except (ServiceUnavailableError, DetectServiceError):
             logger.warning("perception_detect service unavailable; falling back to local detector", exc_info=True)
             if self._local is None:
                 self._local = _create_local_detector(self.backend)

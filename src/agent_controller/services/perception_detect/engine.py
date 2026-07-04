@@ -66,12 +66,14 @@ def _to_detected_element(item: Any) -> DetectedElement:
     confidence = getattr(item, "confidence", 1.0)
     state = getattr(item, "state", "") or ""
     meta = getattr(item, "meta", {}) or {}
+    parent_id = getattr(item, "parent_id", None)
     return DetectedElement(
         type=elem_type,
         bbox=tuple(int(v) for v in bbox),
         confidence=float(confidence),
         text=str(text),
         state=str(state),
+        parent_id=parent_id,
         meta=dict(meta),
     )
 
