@@ -8,6 +8,8 @@ from agent_controller.services.utils import ensure_service_venv
 
 SERVICE_EXTRAS = {
     "perception_ocr": "ocr-cpu",
+    "perception_detect": "detect",
+    "vision": "vision",
 }
 
 

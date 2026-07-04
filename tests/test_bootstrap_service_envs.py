@@ -5,7 +5,11 @@ from scripts.bootstrap_service_envs import SERVICE_EXTRAS, main
 
 
 def test_service_extras_known():
-    assert "perception_ocr" in SERVICE_EXTRAS
+    assert set(SERVICE_EXTRAS) == {
+        "perception_ocr",
+        "perception_detect",
+        "vision",
+    }
 
 
 def test_main_bootstraps_requested_service(tmp_path, monkeypatch):
@@ -30,4 +34,4 @@ def test_main_bootstraps_all_services_when_no_service_arg(tmp_path, monkeypatch)
     )
     with patch("sys.argv", ["bootstrap"]):
         assert main() == 0
-    assert "perception_ocr" in captured
+    assert set(captured) == set(SERVICE_EXTRAS)

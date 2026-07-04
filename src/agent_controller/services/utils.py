@@ -47,7 +47,10 @@ def ensure_service_venv(
         return python
 
     venv_python = str(venv / ("Scripts/python.exe" if _is_windows() else "bin/python"))
-    subprocess.run([sys.executable, "-m", "venv", str(venv)], check=True)
+    subprocess.run(
+        [sys.executable, "-m", "venv", str(venv), "--system-site-packages"],
+        check=True,
+    )
 
     pip = str(venv / ("Scripts/pip.exe" if _is_windows() else "bin/pip"))
     extras_str = f"[{extras}]" if extras else ""

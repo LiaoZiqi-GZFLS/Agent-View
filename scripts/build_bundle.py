@@ -39,6 +39,12 @@ NPX_MCP_PACKAGES = (
     f"firecrawl-mcp@{FIRECRAWL_MCP_VERSION}",
 )
 
+SERVICE_EXTRAS = {
+    "perception_ocr": "ocr-cpu",
+    "perception_detect": "detect",
+    "vision": "vision",
+}
+
 
 class BuildStepError(Exception):
     """Raised when a build subprocess step (conda, pip, weights download) fails."""
@@ -373,34 +379,45 @@ def build_bundle(profile: str, output_dir: Path, skip_vision: bool = False, capt
         cap_pip = cap_env / "Scripts" / "pip.exe"
         run([str(cap_pip), "install", "-r", str(REPO_ROOT / "requirements-caption.txt")])
 
-        # 4. Copy worker scripts.
+        # 4. Create peripheral service venvs using the bundled python.
+        for service_name in ("perception_ocr", "perception_detect", "vision"):
+            service_env = bundle_root / f"env-{service_name}"
+            extras = SERVICE_EXTRAS[service_name]
+            run([
+                str(env_dir / "python.exe"), "-m", "venv",
+                str(service_env), "--system-site-packages"
+            ])
+            pip = service_env / "Scripts" / "pip.exe"
+            run([str(pip), "install", "-e", f"{REPO_ROOT}[{extras}]"])
+
+        # 5. Copy worker scripts.
         scripts_dir = ensure_dir(bundle_root / "scripts")
         shutil.copy(REPO_ROOT / "scripts" / "caption_worker.py", scripts_dir / "caption_worker.py")
         shutil.copy(REPO_ROOT / "scripts" / "paddleocr_worker.py", scripts_dir / "paddleocr_worker.py")
 
-        # 5. Download portable Node and warm npx cache.
+        # 6. Download portable Node and warm npx cache.
         download_portable_node(bundle_root)
         warm_npx_cache(bundle_root)
 
-        # 6. Download OmniParser weights.
+        # 7. Download OmniParser weights.
         download_weights(bundle_root, profile, caption=caption)
 
-        # 7. GPU-only: vision models.
+        # 8. GPU-only: vision models.
         if profile == "gpu" and not skip_vision:
             vision_files = copy_vision_assets(bundle_root)
         else:
             vision_files = {}
 
-        # 8. Render launcher templates.
+        # 9. Render launcher templates.
         render_launchers(bundle_root, profile, vision_files)
 
-        # 9. Copy .env.example and README.
+        # 10. Copy .env.example and README.
         shutil.copy(REPO_ROOT / ".env.example", bundle_root / ".env.example")
         if profile == "gpu":
             _inject_gpu_env_example(bundle_root)
         shutil.copy(TEMPLATES_DIR / "README-bundle.txt", bundle_root / "README-bundle.txt")
 
-        # 10. Zip.
+        # 11. Zip.
         output_dir.mkdir(parents=True, exist_ok=True)
         zip_path = output_dir / f"agent-controller-{profile}-win64.zip"
         with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as zf:
