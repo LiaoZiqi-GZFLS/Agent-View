@@ -274,6 +274,20 @@ class Settings(BaseSettings):
     services_perception_ocr_python: str = ""
     services_perception_ocr_timeout: int = 120
 
+    # Perception detection service (local venv / MCP / HTTP)
+    services_perception_detect_enabled: bool = False
+    services_perception_detect_mode: Literal["mcp", "http"] = "mcp"
+    services_perception_detect_url: str = ""
+    services_perception_detect_python: str = ""
+    services_perception_detect_timeout: int = 120
+
+    # Vision / UI-TARS grounding service (local venv / MCP / HTTP)
+    services_vision_enabled: bool = False
+    services_vision_mode: Literal["mcp", "http"] = "mcp"
+    services_vision_url: str = ""
+    services_vision_python: str = ""
+    services_vision_timeout: int = 120
+
     # Open-WebSearch MCP server (external, npx/Node). Keyless multi-engine web
     # search (bing/baidu/brave/exa/duckduckgo/csdn/juejin/startpage/sogou).
     # Useful where DuckDuckGo is unreachable (e.g. mainland China). Default off
