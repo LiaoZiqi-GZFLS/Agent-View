@@ -1,6 +1,7 @@
 """Client used by Agent Kernel to call the perception_detect service."""
 import base64
 import io
+import json
 from abc import ABC, abstractmethod
 
 import httpx
@@ -108,7 +109,14 @@ class HttpDetectClient(BaseDetectClient):
             r.raise_for_status()
         except httpx.HTTPError as exc:
             raise DetectServiceError(f"HTTP request failed: {exc}") from exc
-        return _build_detect_response(r.json())
+        try:
+            data = r.json()
+        except json.JSONDecodeError as exc:
+            snippet = r.text[:200]
+            raise DetectServiceError(
+                f"Non-JSON response from detect service: {snippet!r}"
+            ) from exc
+        return _build_detect_response(data)
 
 
 def create_client(

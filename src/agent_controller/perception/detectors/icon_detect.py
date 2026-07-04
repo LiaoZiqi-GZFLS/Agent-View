@@ -66,7 +66,7 @@ class IconDetector:
         detections: List[Detection] = []
         for r in results:
             boxes = getattr(r, "boxes", None)
-            if boxes is None:
+            if boxes is None or len(boxes) == 0:
                 continue
             for box in boxes:
                 # ultralytics provides normalized xyxy: box.xyxyn -> tensor (1,4)

@@ -17,11 +17,14 @@ _BACKEND_CACHE: dict[tuple, object] = {}
 
 
 def _decode_image(image_b64: str) -> Image.Image:
-    raw = base64.b64decode(image_b64)
-    image = Image.open(io.BytesIO(raw))
-    if image.mode != "RGB":
-        image = image.convert("RGB")
-    return image
+    try:
+        raw = base64.b64decode(image_b64)
+        image = Image.open(io.BytesIO(raw))
+        if image.mode != "RGB":
+            image = image.convert("RGB")
+        return image
+    except (ValueError, OSError) as exc:
+        raise DetectServiceError(f"invalid image data: {exc}") from exc
 
 
 def _get_backend(backend: str, device: str, enable_caption: bool, weights_dir: str):
@@ -37,11 +40,17 @@ def _get_backend(backend: str, device: str, enable_caption: bool, weights_dir: s
         return cached
 
     if backend == "omniparser":
-        impl = OmniParserBackend(
-            weights_dir=weights_dir, enable_caption=enable_caption, device=device
-        )
+        try:
+            impl = OmniParserBackend(
+                weights_dir=weights_dir, enable_caption=enable_caption, device=device
+            )
+        except (RuntimeError, ImportError, FileNotFoundError) as exc:
+            raise DetectServiceError(f"failed to initialize {backend} backend: {exc}") from exc
     elif backend == "opencv":
-        impl = OpenCVDetector()
+        try:
+            impl = OpenCVDetector()
+        except (RuntimeError, ImportError) as exc:
+            raise DetectServiceError(f"failed to initialize {backend} backend: {exc}") from exc
     else:
         raise DetectServiceError(f"unsupported backend: {backend}")
 

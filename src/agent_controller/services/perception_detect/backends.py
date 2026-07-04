@@ -367,7 +367,11 @@ class OmniParserBackend(BaseDetector):
 
         self.enable_caption = enable_caption
         self._detector = IconDetector(weights_path=det_weights, device=resolved)
-        self._captioner = IconCaptioner(weights_path=cap_weights, device=resolved)
+        self._captioner: Optional[IconCaptioner] = None
+        if enable_caption:
+            self._captioner = IconCaptioner(weights_path=cap_weights, device=resolved)
+        self._cap_weights = cap_weights
+        self._device = resolved
 
     def detect(self, image: Image.Image) -> List[UIElement]:
         detections = self._detector.detect(image)
@@ -376,10 +380,15 @@ class OmniParserBackend(BaseDetector):
 
         captions: List[str] = []
         if self.enable_caption:
-            try:
-                captions = self._captioner.caption(
-                    image, [d.bbox for d in detections]
+            captioner = self._captioner
+            if captioner is None:
+                # Should not happen, but guard against partial init.
+                captioner = IconCaptioner(
+                    weights_path=self._cap_weights, device=self._device
                 )
+                self._captioner = captioner
+            try:
+                captions = captioner.caption(image, [d.bbox for d in detections])
             except Exception as exc:  # noqa: BLE001 - caption is best-effort
                 logger.warning(
                     "Florence-2 captioning failed (%s); degrading to detection-only",
