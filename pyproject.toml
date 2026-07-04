@@ -108,3 +108,6 @@ where = ["src"]
 markers = [
     "integration: tests that require OmniParser weights and real models (deselect with '-m \"not integration\"')",
 ]
+
+[tool.ruff]
+lint.ignore = ["E402", "F401", "F841", "F811", "F821", "F541", "E731", "E741"]

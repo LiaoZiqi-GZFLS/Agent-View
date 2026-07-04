@@ -17,6 +17,8 @@ def _find_version_line(text: str) -> int:
     except KeyError:
         raise SystemExit("version not found in [project]")
     for i, line in enumerate(text.splitlines(), start=1):
+        if not line.lstrip().startswith("version = "):
+            continue
         if f'version = "{version}"' in line or f"version = '{version}'" in line:
             return i
     raise SystemExit("version line not found")
@@ -40,7 +42,6 @@ def bump(part: str, path: Path | None = None):
     else:
         patch += 1
 
-    quote = match.group(1)
     new_version = f"{major}.{minor}.{patch}"
     new_line = line[: match.start() + 1] + new_version + line[match.end() - 1 :]
 
