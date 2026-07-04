@@ -34,7 +34,7 @@ def _fake_completion_returning(text):
 def test_describe_sends_image_and_returns_text():
     img = Image.new("RGB", (40, 20), color="white")
     vm = VisionModel(model="openai/gpt-4o", api_key="k", base_url="")
-    with patch("agent_controller.agent.vision.litellm.completion") as mock_c:
+    with patch("litellm.completion") as mock_c:
         mock_c.return_value = _fake_completion_returning("a red error dialog")
         out = vm.describe(img, "what is on screen?")
     assert out == "a red error dialog"
@@ -53,7 +53,7 @@ def test_locate_parses_normalized_json_and_offsets():
     img = Image.new("RGB", (200, 100), color="white")
     vm = VisionModel(model="openai/gpt-4o", api_key="k")
     payload = _json.dumps({"found": True, "x": 0.5, "y": 0.5})
-    with patch("agent_controller.agent.vision.litellm.completion") as mock_c:
+    with patch("litellm.completion") as mock_c:
         mock_c.return_value = _fake_completion_returning(payload)
         res = vm.locate(img, "提交按钮", region=(100, 200, 200, 100))
     assert isinstance(res, LocateResult)
@@ -64,7 +64,7 @@ def test_locate_parses_normalized_json_and_offsets():
 def test_locate_not_found_returns_found_false():
     img = Image.new("RGB", (200, 100), color="white")
     vm = VisionModel(model="openai/gpt-4o", api_key="k")
-    with patch("agent_controller.agent.vision.litellm.completion") as mock_c:
+    with patch("litellm.completion") as mock_c:
         mock_c.return_value = _fake_completion_returning('{"found": false}')
         res = vm.locate(img, "不存在的东西", region=(0, 0, 200, 100))
     assert res.found is False
@@ -74,7 +74,7 @@ def test_locate_not_found_returns_found_false():
 def test_locate_unparseable_degrades_to_note():
     img = Image.new("RGB", (200, 100), color="white")
     vm = VisionModel(model="openai/gpt-4o", api_key="k")
-    with patch("agent_controller.agent.vision.litellm.completion") as mock_c:
+    with patch("litellm.completion") as mock_c:
         mock_c.return_value = _fake_completion_returning("我看到一个蓝色按钮在右下角")
         res = vm.locate(img, "按钮", region=(0, 0, 200, 100))
     assert res.found is False
@@ -85,7 +85,7 @@ def test_locate_strips_markdown_fenced_json():
     img = Image.new("RGB", (200, 100), color="white")
     vm = VisionModel(model="openai/gpt-4o", api_key="k")
     fenced = "```json\n{\"found\": true, \"x\": 0.5, \"y\": 0.5}\n```"
-    with patch("agent_controller.agent.vision.litellm.completion") as mock_c:
+    with patch("litellm.completion") as mock_c:
         mock_c.return_value = _fake_completion_returning(fenced)
         res = vm.locate(img, "按钮", region=(0, 0, 200, 100))
     assert res.found is True
@@ -95,7 +95,7 @@ def test_locate_strips_markdown_fenced_json():
 def test_locate_non_dict_json_degrades():
     img = Image.new("RGB", (200, 100), color="white")
     vm = VisionModel(model="openai/gpt-4o", api_key="k")
-    with patch("agent_controller.agent.vision.litellm.completion") as mock_c:
+    with patch("litellm.completion") as mock_c:
         mock_c.return_value = _fake_completion_returning("[1, 2, 3]")
         res = vm.locate(img, "按钮", region=(0, 0, 200, 100))
     assert res.found is False
@@ -167,7 +167,7 @@ def test_parse_region_accepts_valid():
 def test_complete_is_public_and_delegates():
     img = Image.new("RGB", (10, 10), color="white")
     vm = VisionModel(model="openai/gpt-4o", api_key="k")
-    with patch("agent_controller.agent.vision.litellm.completion") as mock_c:
+    with patch("litellm.completion") as mock_c:
         mock_c.return_value = _fake_completion_returning("hello there")
         out = vm.complete(img, "describe this")
     assert out == "hello there"
