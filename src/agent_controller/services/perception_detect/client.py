@@ -6,6 +6,7 @@ from abc import ABC, abstractmethod
 
 import httpx
 from PIL import Image
+from pydantic import ValidationError
 
 from agent_controller.mcp.utils import (
     McpBackendError,
@@ -31,7 +32,13 @@ def _build_detect_response(data) -> DetectResponse:
         if "error" in data:
             raise DetectServiceError(data["error"])
         data = data.get("elements", [])
-    return DetectResponse(elements=[DetectedElement(**item) for item in data])
+    elements = []
+    for item in data:
+        try:
+            elements.append(DetectedElement(**item))
+        except ValidationError as exc:
+            raise DetectServiceError(f"malformed element {item!r}: {exc}") from exc
+    return DetectResponse(elements=elements)
 
 
 class BaseDetectClient(ABC):
@@ -69,7 +76,10 @@ class McpDetectClient(BaseDetectClient):
             enable_caption=enable_caption,
             weights_dir=weights_dir,
         )
-        result = self._mcp.call_tool_sync("detect_icons", req.model_dump())
+        try:
+            result = self._mcp.call_tool_sync("detect_icons", req.model_dump())
+        except Exception as exc:
+            raise DetectServiceError(f"MCP detect call failed: {exc}") from exc
         try:
             data = parse_json_response(result)
         except McpBackendError as exc:

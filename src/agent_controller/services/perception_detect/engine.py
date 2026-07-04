@@ -44,7 +44,7 @@ def _get_backend(backend: str, device: str, enable_caption: bool, weights_dir: s
             impl = OmniParserBackend(
                 weights_dir=weights_dir, enable_caption=enable_caption, device=device
             )
-        except (RuntimeError, ImportError, FileNotFoundError) as exc:
+        except Exception as exc:
             raise DetectServiceError(f"failed to initialize {backend} backend: {exc}") from exc
     elif backend == "opencv":
         try:
