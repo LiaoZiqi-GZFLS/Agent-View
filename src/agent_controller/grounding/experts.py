@@ -273,6 +273,28 @@ class PlaywrightDomExpert(GroundingExpert):
 from agent_controller.config import settings
 
 
+def _default_vision_client():
+    """Return the enabled vision service client, or None to fall back local.
+
+    Honors both ``services_vision_enabled`` and the legacy
+    ``mcp_vision_enabled`` flag. Any failure is logged at debug level and
+    returns None so callers can build a local VisionModel instead.
+    """
+    if getattr(settings, "services_vision_enabled", False) or getattr(
+        settings, "mcp_vision_enabled", False
+    ):
+        try:
+            from agent_controller.services.registry import ServiceRegistry
+
+            return ServiceRegistry().get_client("vision")
+        except Exception:  # noqa: BLE001 - service is optional
+            logger.debug(
+                "vision service unavailable; falling back to local VisionModel",
+                exc_info=True,
+            )
+    return None
+
+
 class VisionLLMExpert(GroundingExpert):
     """Escalation expert: VisionModel.locate() over a screenshot.
 
@@ -293,7 +315,10 @@ class VisionLLMExpert(GroundingExpert):
     def _vision(self):
         if self._vision_factory is not None:
             return self._vision_factory()
-        from agent_controller.agent.vision import VisionModel
+        client = _default_vision_client()
+        if client is not None:
+            return client
+        from agent_controller.grounding.vision import VisionModel
 
         return VisionModel(
             model=settings.vision_model,
@@ -375,7 +400,10 @@ class UiTarsExpert(GroundingExpert):
     def _vision(self):
         if self._vision_factory is not None:
             return self._vision_factory()
-        from agent_controller.agent.vision import VisionModel
+        client = _default_vision_client()
+        if client is not None:
+            return client
+        from agent_controller.grounding.vision import VisionModel
 
         return VisionModel(
             model=self._model_name, api_key=self._api_key, base_url=self._base_url
