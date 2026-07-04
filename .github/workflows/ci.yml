@@ -1,9 +1,14 @@
 name: CI
+
+permissions:
+  contents: read
+
 on:
   push:
     branches: [main]
   pull_request:
     branches: [main]
+
 jobs:
   test:
     runs-on: windows-latest
@@ -12,6 +17,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+          cache: pip
       - run: pip install -e ".[dev]"
       - run: pytest -m "not integration" -q
   lint:
@@ -21,5 +27,6 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+          cache: pip
       - run: pip install ruff
       - run: ruff check src tests
