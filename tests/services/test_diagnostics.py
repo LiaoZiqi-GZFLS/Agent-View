@@ -104,7 +104,7 @@ def test_diagnose_service_mcp_unhealthy():
 
 def test_diagnose_all_services_returns_registered_services():
     statuses = diagnose_all_services()
-    assert [s.name for s in statuses] == ["perception_ocr", "perception_detect"]
+    assert [s.name for s in statuses] == ["perception_ocr", "perception_detect", "vision"]
 
 
 def test_format_status_disabled():
