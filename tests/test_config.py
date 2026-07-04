@@ -122,6 +122,60 @@ def test_mcp_context7_env_override(monkeypatch):
     assert s.mcp_context7_enabled is False
 
 
+def test_services_perception_detect_defaults():
+    s = Settings()
+    assert s.services_perception_detect_enabled is False
+    assert s.services_perception_detect_mode == "mcp"
+    assert s.services_perception_detect_url == ""
+    assert s.services_perception_detect_python == ""
+    assert s.services_perception_detect_timeout == 120
+
+
+def test_services_perception_detect_env_overrides(monkeypatch):
+    monkeypatch.setenv("SERVICES_PERCEPTION_DETECT_ENABLED", "true")
+    monkeypatch.setenv("SERVICES_PERCEPTION_DETECT_MODE", "http")
+    monkeypatch.setenv("SERVICES_PERCEPTION_DETECT_URL", "http://localhost:8002")
+    monkeypatch.setenv("SERVICES_PERCEPTION_DETECT_PYTHON", ".venv/python")
+    monkeypatch.setenv("SERVICES_PERCEPTION_DETECT_TIMEOUT", "60")
+    from agent_controller.config import Settings
+    s = Settings()
+    assert s.services_perception_detect_enabled is True
+    assert s.services_perception_detect_mode == "http"
+    assert s.services_perception_detect_url == "http://localhost:8002"
+    assert s.services_perception_detect_python == ".venv/python"
+    assert s.services_perception_detect_timeout == 60
+
+
+def test_services_vision_defaults():
+    s = Settings()
+    assert s.services_vision_enabled is False
+    assert s.services_vision_mode == "mcp"
+    assert s.services_vision_url == ""
+    assert s.services_vision_python == ""
+    assert s.services_vision_timeout == 120
+
+
+def test_services_vision_env_overrides(monkeypatch):
+    monkeypatch.setenv("SERVICES_VISION_ENABLED", "true")
+    monkeypatch.setenv("SERVICES_VISION_MODE", "http")
+    monkeypatch.setenv("SERVICES_VISION_URL", "http://localhost:8003")
+    monkeypatch.setenv("SERVICES_VISION_PYTHON", ".venv/python")
+    monkeypatch.setenv("SERVICES_VISION_TIMEOUT", "90")
+    from agent_controller.config import Settings
+    s = Settings()
+    assert s.services_vision_enabled is True
+    assert s.services_vision_mode == "http"
+    assert s.services_vision_url == "http://localhost:8003"
+    assert s.services_vision_python == ".venv/python"
+    assert s.services_vision_timeout == 90
+
+
+def test_legacy_mcp_perception_detect_and_vision_defaults():
+    s = Settings()
+    assert s.mcp_perception_detect_enabled is False
+    assert s.mcp_vision_enabled is False
+
+
 def test_phase3_config_defaults():
     from agent_controller.config import settings
 
