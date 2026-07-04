@@ -99,12 +99,15 @@ class HttpDetectClient(BaseDetectClient):
             enable_caption=enable_caption,
             weights_dir=weights_dir,
         )
-        r = httpx.post(
-            f"{self._base}/detect",
-            json=req.model_dump(),
-            timeout=self._timeout,
-        )
-        r.raise_for_status()
+        try:
+            r = httpx.post(
+                f"{self._base}/detect",
+                json=req.model_dump(),
+                timeout=self._timeout,
+            )
+            r.raise_for_status()
+        except httpx.HTTPError as exc:
+            raise DetectServiceError(f"HTTP request failed: {exc}") from exc
         return _build_detect_response(r.json())
 
 

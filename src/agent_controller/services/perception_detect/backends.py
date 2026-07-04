@@ -4,7 +4,6 @@ These backends are intentionally kept in the service package so the standalone
 ``perception_detect`` venv does not need to import the full ``agent_controller``
 package. The main process will route to the service client in a later phase.
 """
-import io
 import json
 import logging
 import os
@@ -60,11 +59,12 @@ def _yolo_xyxy_to_bbox(
 
 
 class IconDetector:
-    """YOLOv8 (OmniParser icon_detect) wrapper with lazy loading.
+    """Raw YOLOv8 (OmniParser icon_detect) detector with lazy loading.
 
     Loads ``weights/icon_detect/model.pt`` on first ``detect`` call. Requires
     the ``ultralytics`` package; raises a clear RuntimeError when the package
-    or weights are missing.
+    or weights are missing. This is a low-level detector that returns raw
+    ``Detection`` objects; it is intentionally not a ``BaseDetector`` subclass.
     """
 
     def __init__(self, weights_path: str, device: str = "cpu", conf: float = 0.05):
@@ -99,7 +99,7 @@ class IconDetector:
         detections: List[Detection] = []
         for r in results:
             boxes = getattr(r, "boxes", None)
-            if boxes is None:
+            if boxes is None or len(boxes) == 0:
                 continue
             for box in boxes:
                 # ultralytics provides normalized xyxy: box.xyxyn -> tensor (1,4)
@@ -326,6 +326,8 @@ class OpenCVDetector(BaseDetector):
                     bbox=(int(x), int(y), int(w), int(h)),
                     confidence=0.55 if elem_type != "element" else 0.5,
                     text="",
+                    state="",
+                    meta={},
                 )
             )
         return elements
@@ -389,6 +391,13 @@ class OmniParserBackend(BaseDetector):
         for i, d in enumerate(detections):
             text = captions[i] if i < len(captions) else ""
             elements.append(
-                UIElement(type="icon", bbox=d.bbox, confidence=d.confidence, text=text)
+                UIElement(
+                    type="icon",
+                    bbox=d.bbox,
+                    confidence=d.confidence,
+                    text=text,
+                    state="",
+                    meta={},
+                )
             )
         return elements

@@ -5,6 +5,7 @@ from typing import Any, List
 
 from PIL import Image
 
+from agent_controller.services.perception_detect.client import DetectServiceError
 from agent_controller.services.perception_detect.schema import (
     DetectBackendsResponse,
     DetectRequest,
@@ -42,7 +43,7 @@ def _get_backend(backend: str, device: str, enable_caption: bool, weights_dir: s
     elif backend == "opencv":
         impl = OpenCVDetector()
     else:
-        raise ValueError(f"unsupported backend: {backend}")
+        raise DetectServiceError(f"unsupported backend: {backend}")
 
     _BACKEND_CACHE[key] = impl
     return impl

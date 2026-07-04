@@ -4,6 +4,7 @@ Provides both MCP and HTTP entry points, shared Pydantic schemas, the local
 backend engines, and the client used by the Agent Kernel. Calling :func:`register`
 adds the service client factory to :class:`ServiceRegistry`.
 """
+from agent_controller.mcp.utils import McpBackendError, parse_json_response
 from agent_controller.services.perception_detect.client import (
     DetectServiceError,
     create_client as create_detect_client,
@@ -41,7 +42,13 @@ def _perception_detect_health_check(registry, name):
         try:
             result = client.call_tool_sync("detect_health", {})
             content = result.get("content") or []
-            if content and "ok" in content[0].get("text", ""):
+            if not content:
+                return False, "unexpected health response"
+            try:
+                payload = parse_json_response(result)
+            except McpBackendError as exc:
+                return False, f"health check failed: {exc}"
+            if payload.get("status") == "ok":
                 return True, "healthy"
             return False, "unexpected health response"
         except Exception as exc:
