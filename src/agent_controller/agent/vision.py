@@ -5,7 +5,7 @@ can be shared between the main process and the standalone vision MCP/HTTP
 service. Importing from this module keeps existing callers
 (``agent.tools``, ``grounding.experts``, ``perception.enhance``) working.
 """
-from agent_controller.services.vision.engine import (
+from agent_controller.grounding.vision import (
     LocateResult,
     VisionModel,
     normalized_to_absolute,

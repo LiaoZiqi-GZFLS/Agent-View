@@ -273,6 +273,17 @@ class PlaywrightDomExpert(GroundingExpert):
 from agent_controller.config import settings
 
 
+def _ensure_service_registry_populated() -> None:
+    """Lazily register built-in service client factories.
+
+    Avoids import-time side effects; called just before ServiceRegistry is used.
+    Idempotent because ServiceRegistry.register replaces the factory by name.
+    """
+    from agent_controller.services import register_builtin_services
+
+    register_builtin_services()
+
+
 def _default_vision_client():
     """Return the enabled vision service client, or None to fall back local.
 
@@ -286,6 +297,7 @@ def _default_vision_client():
         try:
             from agent_controller.services.registry import ServiceRegistry
 
+            _ensure_service_registry_populated()
             return ServiceRegistry().get_client("vision")
         except Exception:  # noqa: BLE001 - service is optional
             logger.debug(
