@@ -268,7 +268,7 @@ class Settings(BaseSettings):
     # stdio, or via remote HTTP. Mode is "mcp" or "http". When mode=mcp and
     # services_<name>_python is empty, the launcher looks for a pre-built venv at
     # services/env-<name>/ and falls back to the current interpreter.
-    services_perception_ocr_enabled: bool = False
+    services_perception_ocr_enabled: bool = True
     services_perception_ocr_mode: Literal["mcp", "http"] = "mcp"
     services_perception_ocr_url: str = ""
     services_perception_ocr_python: str = ""

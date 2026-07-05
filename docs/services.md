@@ -44,15 +44,15 @@ still honored for backward compatibility, but new deployments should prefer the
 `SERVICES_*` names.
 
 ```bash
-# OCR service
-SERVICES_PERCEPTION_OCR_ENABLED=false
+# OCR service (default: true)
+SERVICES_PERCEPTION_OCR_ENABLED=true
 SERVICES_PERCEPTION_OCR_MODE=mcp          # mcp | http
 SERVICES_PERCEPTION_OCR_URL=              # required when mode=http
 SERVICES_PERCEPTION_OCR_PYTHON=           # optional: explicit python executable
 SERVICES_PERCEPTION_OCR_TIMEOUT=30
 MCP_PERCEPTION_OCR_ENABLED=false          # legacy alias
 
-# Detection service
+# Detection service (default: false)
 SERVICES_PERCEPTION_DETECT_ENABLED=false
 SERVICES_PERCEPTION_DETECT_MODE=mcp
 SERVICES_PERCEPTION_DETECT_URL=
@@ -60,7 +60,7 @@ SERVICES_PERCEPTION_DETECT_PYTHON=
 SERVICES_PERCEPTION_DETECT_TIMEOUT=120
 MCP_PERCEPTION_DETECT_ENABLED=false
 
-# Vision / UI-TARS grounding service
+# Vision / UI-TARS grounding service (default: false)
 SERVICES_VISION_ENABLED=false
 SERVICES_VISION_MODE=mcp
 SERVICES_VISION_URL=
@@ -68,6 +68,10 @@ SERVICES_VISION_PYTHON=
 SERVICES_VISION_TIMEOUT=120
 MCP_VISION_ENABLED=false
 ```
+
+All service flags default to `false` except `SERVICES_PERCEPTION_OCR_ENABLED`,
+which is `true` so that OCR runs isolated by default. Set it to `false` to fall
+back to the legacy in-process OCR path.
 
 When `MODE=mcp` and `PYTHON` is empty, the launcher discovers the service
 interpreter in this order:

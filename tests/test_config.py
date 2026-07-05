@@ -122,6 +122,31 @@ def test_mcp_context7_env_override(monkeypatch):
     assert s.mcp_context7_enabled is False
 
 
+def test_services_perception_ocr_defaults():
+    s = Settings(_env_file=None)
+    assert s.services_perception_ocr_enabled is True
+    assert s.services_perception_ocr_mode == "mcp"
+    assert s.services_perception_ocr_url == ""
+    assert s.services_perception_ocr_python == ""
+    assert s.services_perception_ocr_timeout == 120
+
+
+def test_services_perception_ocr_env_overrides(monkeypatch):
+    monkeypatch.setenv("SERVICES_PERCEPTION_OCR_ENABLED", "false")
+    monkeypatch.setenv("SERVICES_PERCEPTION_OCR_MODE", "http")
+    monkeypatch.setenv("SERVICES_PERCEPTION_OCR_URL", "http://localhost:8001")
+    monkeypatch.setenv("SERVICES_PERCEPTION_OCR_PYTHON", ".venv/python")
+    monkeypatch.setenv("SERVICES_PERCEPTION_OCR_TIMEOUT", "60")
+    from agent_controller.config import Settings
+
+    s = Settings()
+    assert s.services_perception_ocr_enabled is False
+    assert s.services_perception_ocr_mode == "http"
+    assert s.services_perception_ocr_url == "http://localhost:8001"
+    assert s.services_perception_ocr_python == ".venv/python"
+    assert s.services_perception_ocr_timeout == 60
+
+
 def test_services_perception_detect_defaults():
     s = Settings()
     assert s.services_perception_detect_enabled is False
